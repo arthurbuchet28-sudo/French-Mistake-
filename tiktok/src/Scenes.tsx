@@ -1,3 +1,4 @@
+import { useT, useTimeScale } from "./time";
 import React from "react";
 import { AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Backdrop, CheckBox, Fade, Page3D, Sfx, SpringWords, Tick } from "./components";
@@ -11,7 +12,7 @@ const k = (f: number, a: number[], b: number[], easing = io) =>
 
 /* Entrée d'une page : glisse depuis le côté avec une inclinaison 3D */
 const useEnter = (from: "left" | "right", delay = 0) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const { fps } = useVideoConfig();
   const s = spring({ frame: frame - delay, fps, config: { damping: 15, stiffness: 120, mass: 0.8 } });
   const dir = from === "right" ? 1 : -1;
@@ -20,7 +21,7 @@ const useEnter = (from: "left" | "right", delay = 0) => {
 
 /* =================== 1. Accroche (0–2 s) =================== */
 export const SceneHook: React.FC = () => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const { fps } = useVideoConfig();
   const words = [
     { t: "ÉCOLE.", c: C.creme },
@@ -92,7 +93,7 @@ export const SceneHook: React.FC = () => {
 
 /* =================== 2. Couverture (2–5 s) =================== */
 export const SceneCover: React.FC<{ dur: number }> = ({ dur }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const e = useEnter("right", 2);
   const scale = k(frame, [10, dur], [0.43, 0.5], Easing.linear);
   return (
@@ -127,7 +128,7 @@ const colE = (c: number) => (101.06 + 74.19 * c) * PT;
 const rowY = (r: number) => (284.7 + 86.25 * r) * PT; // r = 0 : semaine du 4 janvier
 
 export const SceneJanvier: React.FC<{ dur: number }> = ({ dur }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const e = useEnter("left", 0);
   // Zoom sur les semaines du 4 et du 11 janvier, puis panoramique de lundi à vendredi
   // Lundi–vendredi : x 111–1130 px, donc lisible en entier à l'échelle 1
@@ -180,7 +181,7 @@ const CaptionPlate: React.FC<{ top: number; h: number }> = ({ top, h }) => (
 
 /* =================== 4. Salaire (9–12 s) =================== */
 export const SceneSalaire: React.FC<{ dur: number }> = ({ dur }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const e = useEnter("right", 0);
   // grille : x 111–1542, y 386–820 ; encadré « Brut ≠ Net » : titre y ≈ 1000–1035
   const scale = k(frame, [12, 34, 58, 78], [0.44, 0.7, 0.7, 0.98], ez);
@@ -224,7 +225,7 @@ const AIDES = [
 const AIDES_H = 330 + 100 + AIDES.length * 200 + 70;
 
 export const SceneAides: React.FC<{ dur: number }> = ({ dur }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const e = useEnter("left", 0);
   const scale = k(frame, [10, 34], [0.5, 0.64], ez) + k(frame, [34, 90], [0, 0.03], Easing.linear);
   const fy = k(frame, [10, 34], [AIDES_H / 2, AIDES_H / 2 + 60], ez);
@@ -284,7 +285,7 @@ const MONTAGE = [
   { src: "video/p28-clean.png", label: "CV" },
 ];
 export const SceneMontage: React.FC<{ dur: number }> = ({ dur }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const { fps } = useVideoConfig();
   const seg = dur / MONTAGE.length;
   const active = Math.min(MONTAGE.length - 1, Math.floor(frame / seg));
@@ -339,7 +340,7 @@ export const SceneMontage: React.FC<{ dur: number }> = ({ dur }) => {
 
 /* =================== 7. Prix + appel à l'action (18–22 s) =================== */
 export const SceneEnd: React.FC<{ prix: string; prixBarre: string; cta: string }> = ({ prix, prixBarre, cta }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const { fps } = useVideoConfig();
   const cover = spring({ frame: frame - 2, fps, config: { damping: 8, stiffness: 120, mass: 0.7 } });
   const price = spring({ frame: frame - 26, fps, config: { damping: 7, stiffness: 180, mass: 0.6 } });

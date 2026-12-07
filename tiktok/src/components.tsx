@@ -1,3 +1,4 @@
+import { useT, useTimeScale } from "./time";
 import React from "react";
 import { AbsoluteFill, Audio, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { fitText } from "@remotion/layout-utils";
@@ -23,7 +24,7 @@ export const SpringWords: React.FC<{
   width?: number;
   uniform?: boolean;
 }> = ({ uniform = true, lines, top, start = 0, stagger = 3, color = C.vert, maxSize = 96, lineGap = 1.05, font = TITLE, left = SAFE.left, width = SAFE_W }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const { fps } = useVideoConfig();
   let idx = 0;
   let y = top;
@@ -121,8 +122,9 @@ export const Page3D: React.FC<{
 /* ---------- Bruitages ---------- */
 export const Sfx: React.FC<{ at: number; name: "whoosh" | "click" | "pop"; volume?: number }> = ({ at, name, volume }) => {
   const v = volume ?? (name === "whoosh" ? 0.35 : name === "click" ? 0.3 : 0.25);
+  const ts = useTimeScale();
   return (
-    <Sequence from={at} durationInFrames={20} layout="none">
+    <Sequence from={Math.round(at / ts)} durationInFrames={20} layout="none">
       <Audio src={staticFile(`sfx/${name}.wav`)} volume={v} />
     </Sequence>
   );
@@ -130,7 +132,7 @@ export const Sfx: React.FC<{ at: number; name: "whoosh" | "click" | "pop"; volum
 
 /* ---------- Décor de fond ---------- */
 export const Backdrop: React.FC<{ bg: string; accent: string; seed?: number }> = ({ bg, accent, seed = 0 }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const d = (n: number) => Math.sin((frame + seed * 37) / 40 + n) * 18;
   return (
     <AbsoluteFill style={{ background: bg, overflow: "hidden" }}>
@@ -143,7 +145,7 @@ export const Backdrop: React.FC<{ bg: string; accent: string; seed?: number }> =
 
 /* ---------- Pastille C / E qui se coche ---------- */
 export const Tick: React.FC<{ x: number; y: number; kind: "C" | "E"; at: number; r?: number }> = ({ x, y, kind, at, r = 17 }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const { fps } = useVideoConfig();
   const s = spring({ frame: frame - at, fps, config: { damping: 9, stiffness: 220, mass: 0.5 } });
   const ring = interpolate(frame - at, [0, 12], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
@@ -191,7 +193,7 @@ export const Tick: React.FC<{ x: number; y: number; kind: "C" | "E"; at: number;
 
 /* ---------- Case à cocher qui se coche ---------- */
 export const CheckBox: React.FC<{ size: number; at: number; color?: string }> = ({ size, at, color = C.vert }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const { fps } = useVideoConfig();
   const s = spring({ frame: frame - at, fps, config: { damping: 10, stiffness: 200, mass: 0.5 } });
   const draw = interpolate(frame - at, [0, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
@@ -218,7 +220,7 @@ export const CheckBox: React.FC<{ size: number; at: number; color?: string }> = 
 
 /* Ombre/teinte des scènes */
 export const Fade: React.FC<{ dur: number; children: React.ReactNode }> = ({ dur, children }) => {
-  const frame = useCurrentFrame();
+  const frame = useT();
   const out = interpolate(frame, [dur - 5, dur], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return <AbsoluteFill style={{ transform: `translateX(${-out * 140}px)`, opacity: 1 - out * 0.6 }}>{children}</AbsoluteFill>;
 };

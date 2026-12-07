@@ -1,30 +1,46 @@
 import React from "react";
 import { AbsoluteFill, Sequence } from "remotion";
 import { SceneAides, SceneCover, SceneEnd, SceneHook, SceneJanvier, SceneMontage, SceneSalaire } from "./Scenes";
+import { TimeScale } from "./time";
 import { C } from "./theme";
 
 export type VideoProps = { prix: string; prixBarre: string; cta: string };
 
-// Découpage (30 i/s) : 0–2 s, 2–5 s, 5–9 s, 9–12 s, 12–15 s, 15–18 s, 18–22 s
-export const SCENES = [
-  { id: "accroche", from: 0, dur: 60 },
-  { id: "couverture", from: 60, dur: 90 },
-  { id: "janvier", from: 150, dur: 120 },
-  { id: "salaire", from: 270, dur: 90 },
-  { id: "aides", from: 360, dur: 90 },
-  { id: "enchainement", from: 450, dur: 90 },
-  { id: "prix", from: 540, dur: 120 },
+// orig : durée d'écriture de la scène ; dur : durée réelle à l'écran (30 i/s)
+// 0–2,5 s · 2,5–6 s · 6–11 s · 11–15 s · 15–19 s · 19–25 s · 25–30 s
+const PLAN = [
+  { orig: 60, dur: 75 },
+  { orig: 90, dur: 105 },
+  { orig: 120, dur: 150 },
+  { orig: 90, dur: 120 },
+  { orig: 90, dur: 120 },
+  { orig: 90, dur: 180 },
+  { orig: 120, dur: 150 },
 ];
-export const TOTAL = 660;
+export const TOTAL = PLAN.reduce((a, p) => a + p.dur, 0);
 
-export const PlannerTikTok: React.FC<VideoProps> = ({ prix, prixBarre, cta }) => (
-  <AbsoluteFill style={{ background: C.creme }}>
-    <Sequence from={0} durationInFrames={60}><SceneHook /></Sequence>
-    <Sequence from={60} durationInFrames={90}><SceneCover dur={90} /></Sequence>
-    <Sequence from={150} durationInFrames={120}><SceneJanvier dur={120} /></Sequence>
-    <Sequence from={270} durationInFrames={90}><SceneSalaire dur={90} /></Sequence>
-    <Sequence from={360} durationInFrames={90}><SceneAides dur={90} /></Sequence>
-    <Sequence from={450} durationInFrames={90}><SceneMontage dur={90} /></Sequence>
-    <Sequence from={540} durationInFrames={120}><SceneEnd prix={prix} prixBarre={prixBarre} cta={cta} /></Sequence>
-  </AbsoluteFill>
-);
+export const PlannerTikTok: React.FC<VideoProps> = ({ prix, prixBarre, cta }) => {
+  const scenes = [
+    <SceneHook />,
+    <SceneCover dur={90} />,
+    <SceneJanvier dur={120} />,
+    <SceneSalaire dur={90} />,
+    <SceneAides dur={90} />,
+    <SceneMontage dur={90} />,
+    <SceneEnd prix={prix} prixBarre={prixBarre} cta={cta} />,
+  ];
+  let from = 0;
+  return (
+    <AbsoluteFill style={{ background: C.creme }}>
+      {PLAN.map((p, i) => {
+        const el = (
+          <Sequence key={i} from={from} durationInFrames={p.dur}>
+            <TimeScale s={p.orig / p.dur}>{scenes[i]}</TimeScale>
+          </Sequence>
+        );
+        from += p.dur;
+        return el;
+      })}
+    </AbsoluteFill>
+  );
+};
