@@ -3,3 +3,9 @@ dist
 *.tsbuildinfo
 .DS_Store
 dist-single
+
+# Vidéo TikTok
+tiktok/node_modules/
+# pages du planner (produit payant) : non versionnées
+tiktok/public/pages/
+tiktok/public/video/
