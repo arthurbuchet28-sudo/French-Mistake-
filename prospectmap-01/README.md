@@ -4,6 +4,8 @@ Carte interactive de prospection commerciale B2B pour le département de l'Ain (
 Application 100 % front-end : pas de serveur, pas de compte, pas d'installation.
 Les données restent dans votre navigateur.
 
+![Aperçu](apercu.png)
+
 ## Lancer l'application
 
 **Méthode simple** : double-cliquez sur `index.html`. L'application s'ouvre dans votre navigateur (Chrome, Edge ou Firefox récents).
