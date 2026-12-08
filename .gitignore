@@ -3,3 +3,6 @@ dist
 *.tsbuildinfo
 .DS_Store
 dist-single
+
+# ProspectMap 01
+prospectmap-01/tests/.tmp-*

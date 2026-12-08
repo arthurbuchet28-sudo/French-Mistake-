@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ProspectMap 01 — Prospection B2B dans l'Ain</title>
+  <meta name="description" content="Carte interactive de prospection commerciale B2B du département de l'Ain.">
+  <meta name="theme-color" content="#0a0d16">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Cpath d='M16 6c-4 0-7 3-7 7 0 5.5 7 13 7 13s7-7.5 7-13c0-4-3-7-7-7z' fill='white'/%3E%3Ccircle cx='16' cy='13' r='2.6' fill='%236366f1'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/MarkerCluster.css">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- ===================== Barre supérieure ===================== -->
+  <header class="topbar glass">
+    <button class="icon-btn" id="sidebar-toggle" aria-label="Afficher / masquer la liste" title="Liste">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    </button>
+    <div class="brand">
+      <div class="brand-logo"><svg viewBox="0 0 24 24"><path d="M12 2.5c-3.9 0-7 3-7 6.9 0 5.3 7 12.1 7 12.1s7-6.8 7-12.1c0-3.9-3.1-6.9-7-6.9z"/><circle cx="12" cy="9.4" r="2.5"/></svg></div>
+      <div class="brand-text"><b>ProspectMap <span>01</span></b><small>Prospection B2B · Ain</small></div>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn btn-warn-ghost btn-sm" id="clear-demo-top" hidden title="Supprimer les 30 fiches fictives">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span class="btn-text">Effacer les données de démo</span>
+      </button>
+      <button class="tbtn" id="heat-btn" aria-pressed="false" title="Carte de chaleur (H)">
+        <svg viewBox="0 0 24 24"><path d="M12 3s5 4.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 1.5-4s.5 2 2 2.5C10.5 8 12 3 12 3z"/></svg><span class="btn-text">Heatmap</span>
+      </button>
+      <button class="tbtn" id="tour-btn" title="Planifier une tournée (T)">
+        <svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/></svg><span class="btn-text">Tournée</span><b class="badge" id="tour-count">0</b>
+      </button>
+      <button class="tbtn" id="confidential-btn" aria-pressed="false" title="Masquer les contacts (C)">
+        <svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7-.4 1-1.2 2.3-2.4 3.5M6.6 6.6C4.6 8 3.4 9.9 2 12c1 2.5 5 7 10 7 1.7 0 3.3-.5 4.6-1.3"/></svg><span class="btn-text">Mode confidentiel</span>
+      </button>
+      <button class="tbtn" id="data-btn" title="Import / export">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg><span class="btn-text">Données</span>
+      </button>
+      <button class="tbtn icon-only" id="settings-btn" title="Paramètres" aria-label="Paramètres">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+      <button class="btn btn-primary" id="add-btn" title="Ajouter une entreprise (N)">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="btn-text">Ajouter</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================== Tableau de bord ===================== -->
+  <section class="dashboard" id="dashboard" aria-label="Tableau de bord">
+    <div class="kpis">
+      <article class="kpi glass" style="--k:#818cf8">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4M9 10h.01M15 10h.01M9 14h.01M15 14h.01"/></svg></div>
+        <div><span class="kpi-label">Entreprises suivies</span><b class="kpi-value" id="kpi-total">0</b><span class="kpi-sub" id="kpi-total-sub"></span></div>
+      </article>
+      <article class="kpi glass" style="--k:#f59e0b">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h3"/></svg></div>
+        <div><span class="kpi-label">RDV pris</span><b class="kpi-value" id="kpi-meetings">0</b><span class="kpi-sub" id="kpi-meetings-sub"></span></div>
+      </article>
+      <article class="kpi glass" style="--k:#22c55e">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24"><path d="M20 7 9 18l-5-5"/></svg></div>
+        <div><span class="kpi-label">Clients</span><b class="kpi-value" id="kpi-clients">0</b><span class="kpi-sub" id="kpi-clients-sub"></span></div>
+      </article>
+      <article class="kpi glass" style="--k:#22d3ee">
+        <div class="kpi-icon"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></div>
+        <div class="kpi-grow"><span class="kpi-label">Taux de conversion</span><b class="kpi-value" id="kpi-rate">0 %</b><span class="kpi-sub" id="kpi-rate-sub"></span>
+          <div class="kpi-bar"><span id="kpi-rate-bar"></span></div></div>
+      </article>
+    </div>
+
+    <article class="chart-card glass donut-card">
+      <div class="donut-wrap">
+        <svg id="donut" viewBox="0 0 42 42" role="img" aria-label="Répartition par statut"></svg>
+        <div class="donut-center"><b id="donut-total">0</b><span>fiches</span></div>
+      </div>
+      <div class="donut-legend" id="donut-legend"></div>
+    </article>
+
+    <article class="chart-card glass bars-card">
+      <div class="chart-head">
+        <div><b>Activité commerciale</b><span id="bars-total"></span></div>
+        <div class="bars-legend"><span><i class="seg-contact"></i>Contacts</span><span><i class="seg-rdv"></i>RDV</span><span><i class="seg-signature"></i>Signatures</span></div>
+      </div>
+      <div class="bars" id="bars"></div>
+    </article>
+
+    <span class="dash-filtered" id="dash-filtered">Filtres actifs</span>
+    <button class="dash-toggle" id="dash-toggle" aria-label="Replier / déplier le tableau de bord" title="Replier le tableau de bord">
+      <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+    </button>
+  </section>
+
+  <!-- ===================== Zone principale ===================== -->
+  <main class="main">
+    <div id="map" aria-label="Carte des entreprises"></div>
+
+    <div class="map-tools">
+      <button class="map-tool glass" id="recenter-btn" title="Recentrer sur l'Ain" aria-label="Recentrer sur l'Ain">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>
+      </button>
+    </div>
+    <div class="map-hint glass">Clic droit (ou appui long) sur la carte pour ajouter une entreprise à cet endroit</div>
+    <div class="pick-banner glass">Cliquez sur la carte pour placer l'entreprise <button class="link" onclick="PM.map.stopPick();document.getElementById('form-modal').classList.remove('picking-hidden')">Annuler</button></div>
+
+    <div class="heat-legend glass" id="heat-legend">
+      <span>Densité de prospection</span>
+      <div class="heat-scale"></div>
+      <div class="heat-labels"><small>faible</small><small>forte</small></div>
+    </div>
+
+    <!-- Panneau latéral -->
+    <aside class="sidebar glass" id="sidebar" aria-label="Liste des entreprises">
+      <div class="sb-head">
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="search" type="search" placeholder="Rechercher une entreprise, une ville…" autocomplete="off" aria-label="Rechercher">
+          <kbd>/</kbd>
+        </div>
+        <div class="chips" id="status-chips"></div>
+        <div class="sb-tools">
+          <button class="chip chip-week" id="f-week" aria-pressed="false"><span class="pulse-dot"></span>Actions de la semaine</button>
+          <button class="btn btn-ghost btn-sm" id="f-toggle">
+            <svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>Filtres <b class="badge" id="f-count">0</b>
+          </button>
+        </div>
+        <div class="filters" id="filters">
+          <div class="filters-inner">
+            <select id="f-sector" aria-label="Secteur"></select>
+            <select id="f-size" aria-label="Effectif"></select>
+            <select id="f-city" aria-label="Ville"></select>
+            <select id="f-offer" aria-label="Offre présentée"></select>
+            <button class="btn btn-ghost btn-sm" id="f-reset">Réinitialiser</button>
+          </div>
+        </div>
+        <div class="list-bar">
+          <span id="list-count"></span>
+          <div class="list-bar-right">
+            <button class="link small" id="tour-add-all" title="Ajouter toutes les entreprises affichées à la tournée">+ Tournée</button>
+            <select id="sort" aria-label="Trier">
+              <option value="nextAction">Par échéance</option>
+              <option value="name">Nom</option>
+              <option value="status">Statut</option>
+              <option value="lastContact">Dernier contact</option>
+              <option value="city">Ville</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="company-list" id="company-list"></div>
+    </aside>
+
+    <!-- Fiche entreprise -->
+    <aside class="drawer glass" id="drawer" aria-label="Fiche entreprise">
+      <div id="drawer-content"></div>
+    </aside>
+
+    <!-- Tournée -->
+    <aside class="tour-panel glass" id="tour-panel" aria-label="Tournée">
+      <header class="panel-head">
+        <div><b>Planifier une tournée</b><span class="muted small">Départ défini dans les paramètres</span></div>
+        <button class="icon-btn" data-act="close" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="tour-body" id="tour-body"></div>
+      <div class="tour-summary" id="tour-summary"></div>
+      <label class="switch"><input type="checkbox" id="tour-roundtrip" checked><span></span>Revenir au point de départ</label>
+      <div class="tour-actions">
+        <button class="btn btn-ghost btn-sm" data-act="clear" id="tour-clear">Vider</button>
+        <a class="btn btn-ghost btn-sm disabled" data-act="gmaps" id="tour-gmaps" target="_blank" rel="noopener">Google Maps</a>
+        <button class="btn btn-primary btn-sm" data-act="compute" id="tour-compute">Calculer l'itinéraire</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ===================== Formulaire entreprise ===================== -->
+  <div class="modal-backdrop" id="form-modal" role="dialog" aria-modal="true" aria-labelledby="form-title">
+    <form class="modal glass modal-lg" id="company-form" novalidate autocomplete="off">
+      <header class="modal-head">
+        <h2 id="form-title">Nouvelle entreprise</h2>
+        <button type="button" class="icon-btn" data-act="cancel" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="modal-body form-grid">
+        <fieldset class="span-2">
+          <legend>Entreprise</legend>
+          <div class="field span-2"><label for="i-name">Nom de l'entreprise *</label><input id="i-name" name="name" required placeholder="Ex. : Plastiques du Bugey"></div>
+          <div class="field span-2 addr-field">
+            <label for="i-address">Adresse</label>
+            <input id="i-address" name="address" placeholder="Commencez à taper : suggestions automatiques">
+            <div class="suggest" id="addr-suggest"></div>
+          </div>
+          <div class="field"><label for="i-postcode">Code postal</label><input id="i-postcode" name="postcode" inputmode="numeric" maxlength="5" placeholder="01000"></div>
+          <div class="field"><label for="i-city">Ville</label><input id="i-city" name="city" list="city-list" placeholder="Bourg-en-Bresse"><datalist id="city-list"></datalist></div>
+          <div class="geo-row span-2">
+            <div class="geo-status" id="geo-status"></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="geo-locate">Localiser l'adresse</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="geo-pick">Placer sur la carte</button>
+            <input type="hidden" name="lat"><input type="hidden" name="lng">
+          </div>
+          <div class="field"><label for="i-sector">Secteur d'activité</label><input id="i-sector" name="sector" list="sector-list" placeholder="Choisir ou saisir"><datalist id="sector-list"></datalist></div>
+          <div class="field"><span class="label">Effectif</span><div class="radios" id="f-size-radios"></div></div>
+        </fieldset>
+
+        <fieldset class="span-2">
+          <legend>Suivi commercial</legend>
+          <div class="field span-2"><span class="label">Statut</span><div class="radios" id="f-status-radios"></div></div>
+          <div class="field"><label for="i-last">Dernier contact</label><input id="i-last" name="lastContact" type="date"></div>
+          <div class="field"><label for="i-nextdate">Date de la prochaine action</label><input id="i-nextdate" name="nextDate" type="date"></div>
+          <div class="field span-2"><label for="i-nextlabel">Prochaine action</label><input id="i-nextlabel" name="nextLabel" placeholder="Ex. : rappeler pour fixer un RDV"></div>
+          <div class="field span-2"><span class="label">Offres présentées</span><div class="offer-toggles" id="f-offers"></div></div>
+        </fieldset>
+
+        <fieldset class="span-2">
+          <legend>Contact</legend>
+          <div class="field"><label for="i-cname">Nom du contact</label><input id="i-cname" name="contactName" class="sensitive-input"></div>
+          <div class="field"><label for="i-crole">Fonction</label><input id="i-crole" name="contactRole" placeholder="Gérant, acheteur…"></div>
+          <div class="field"><label for="i-phone">Téléphone</label><input id="i-phone" name="phone" type="tel" class="sensitive-input"></div>
+          <div class="field"><label for="i-email">E-mail</label><input id="i-email" name="email" type="email" class="sensitive-input"></div>
+          <div class="field span-2"><label for="i-notes">Notes</label><textarea id="i-notes" name="notes" rows="3" placeholder="Contexte, besoins, objections…"></textarea></div>
+        </fieldset>
+      </div>
+      <footer class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-act="cancel">Annuler</button>
+        <button type="submit" class="btn btn-primary" id="form-submit">Ajouter à la carte</button>
+      </footer>
+    </form>
+  </div>
+
+  <!-- ===================== Paramètres ===================== -->
+  <div class="modal-backdrop" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal glass modal-lg settings">
+      <header class="modal-head">
+        <h2 id="settings-title">Paramètres</h2>
+        <button class="icon-btn" data-act="close" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <nav class="tabs" role="tablist">
+        <button data-tab="offers" role="tab">Mes offres</button>
+        <button data-tab="start" role="tab">Point de départ</button>
+        <button data-tab="data" role="tab">Données</button>
+      </nav>
+      <div class="modal-body">
+        <section data-pane="offers">
+          <p class="muted">Les offres ou produits que vous présentez. Ils apparaissent dans les fiches et dans les filtres.</p>
+          <ul class="offer-list" id="offer-list"></ul>
+          <form class="offer-add" id="offer-add">
+            <label class="color-swatch"><input type="color" name="color" value="#a78bfa" aria-label="Couleur"></label>
+            <input name="name" placeholder="Nom de la nouvelle offre" aria-label="Nom de l'offre">
+            <button class="btn btn-primary btn-sm" type="submit">Ajouter</button>
+          </form>
+        </section>
+
+        <section data-pane="start">
+          <p class="muted">Point de départ (et de retour) de vos tournées.</p>
+          <div class="start-current" id="start-current"></div>
+          <div class="field addr-field">
+            <label for="start-input">Nouvelle adresse de départ</label>
+            <input id="start-input" placeholder="Ex. : 5 avenue Alsace-Lorraine, Bourg-en-Bresse">
+            <div class="suggest" id="start-suggest"></div>
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" data-act="geoloc">Utiliser ma position</button>
+            <button class="btn btn-ghost btn-sm" data-act="start-default">Revenir à Bourg-en-Bresse</button>
+          </div>
+        </section>
+
+        <section data-pane="data">
+          <p id="data-stats"></p>
+          <div class="data-grid">
+            <div class="data-card">
+              <b>Importer</b>
+              <p class="muted small">Fichier CSV (export Excel « CSV UTF-8 ») ou sauvegarde JSON. Les adresses sont géocodées automatiquement.</p>
+              <div class="row-actions">
+                <button class="btn btn-primary btn-sm" data-act="import">Choisir un fichier…</button>
+                <button class="btn btn-ghost btn-sm" data-act="template">Modèle CSV</button>
+              </div>
+            </div>
+            <div class="data-card">
+              <b>Exporter</b>
+              <p class="muted small">CSV lisible dans Excel, ou JSON pour une sauvegarde complète (fiches + paramètres).</p>
+              <div class="row-actions">
+                <button class="btn btn-ghost btn-sm" data-act="export-csv">CSV (tout)</button>
+                <button class="btn btn-ghost btn-sm" data-act="export-csv-filtered">CSV (filtré)</button>
+                <button class="btn btn-ghost btn-sm" data-act="export-json">Sauvegarde JSON</button>
+              </div>
+            </div>
+            <div class="data-card danger">
+              <b>Repartir de zéro</b>
+              <p class="muted small">Les fiches de démonstration sont fictives. Vos propres fiches sont conservées.</p>
+              <div class="row-actions">
+                <button class="btn btn-warn btn-sm" data-act="clear-demo" id="clear-demo">Effacer les données de démo</button>
+                <button class="btn btn-ghost btn-sm" data-act="reload-demo">Recharger la démo</button>
+                <button class="btn btn-danger-ghost btn-sm" data-act="wipe">Tout effacer</button>
+              </div>
+            </div>
+          </div>
+          <p class="muted small">Les données sont enregistrées uniquement dans ce navigateur (localStorage). Exportez régulièrement une sauvegarde JSON.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== Import ===================== -->
+  <div class="modal-backdrop" id="import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
+    <div class="modal glass modal-md">
+      <header class="modal-head">
+        <h2 id="import-title">Importer des entreprises</h2>
+        <button class="icon-btn" data-act="cancel" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="modal-body" id="import-body"></div>
+      <footer class="modal-actions" id="import-actions">
+        <button class="btn btn-ghost" data-act="cancel">Annuler</button>
+        <button class="btn btn-ghost" data-import="replace">Remplacer mes données</button>
+        <button class="btn btn-primary" data-import="add">Ajouter à mes données</button>
+      </footer>
+    </div>
+  </div>
+  <input type="file" id="import-file" accept=".csv,.json,.txt,.xlsx,.xls,text/csv,application/json" hidden>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <!-- Bibliothèques (copies locales) -->
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/leaflet.markercluster.js"></script>
+  <script src="vendor/leaflet-heat.js"></script>
+  <!-- Application -->
+  <script src="js/utils.js"></script>
+  <script src="js/data/ain-geojson.js"></script>
+  <script src="js/data/demo-data.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/geocode.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/sidebar.js"></script>
+  <script src="js/detail.js"></script>
+  <script src="js/tour.js"></script>
+  <script src="js/io.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+﻿Entreprise;Adresse;Code postal;Ville;Secteur;Effectif;Contact;Fonction;Téléphone;E-mail;Statut;Dernier contact;Date prochaine action;Prochaine action;Offres présentées;Notes
+Exemple SARL;12 rue de la République;01000;Bourg-en-Bresse;Commerce;12;Jean Exemple;Gérant;04 65 71 00 00;contact@exemple.example;À contacter;;15/01/2027;Premier appel;Audit & diagnostic;Trouvé via la CCI
+Autre Exemple SAS;;;Oyonnax;Plasturgie;80;;;;;Contacté;02/12/2026;;;;Ligne minimale : la ville suffit pour placer l’entreprise
