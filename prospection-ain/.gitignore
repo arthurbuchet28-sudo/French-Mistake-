@@ -1,0 +1,5 @@
+donnees/
+web/data/
+.env
+__pycache__/
+tests/.tmp*/
