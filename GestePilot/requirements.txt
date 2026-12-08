@@ -1,0 +1,7 @@
+# Ne PAS ajouter opencv-python : mediapipe installe deja opencv-contrib-python
+# et les deux paquets entrent en conflit.
+mediapipe>=1.0,<2
+numpy
+pystray>=0.19.5
+Pillow>=10.1
+pytest>=8
