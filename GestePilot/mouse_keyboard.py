@@ -13,6 +13,8 @@ import threading
 import time
 from ctypes import wintypes as wt
 
+from filters import AmortisseurCritique
+
 journal = logging.getLogger("gestepilot.souris")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -178,6 +180,77 @@ def molette(valeur: int) -> None:
 def vue_fenetres() -> None:
     """Win + Tab."""
     _envoyer(_touche(VK_LWIN), _touche(VK_TAB), _touche(VK_TAB, True), _touche(VK_LWIN, True))
+
+
+# --- Déplacement fluide du curseur --------------------------------------------------
+
+class LisseurCurseur(threading.Thread):
+    """Déplace le vrai curseur ~200 fois par seconde vers la dernière position
+    demandée par la main : le mouvement est continu au lieu de sauter à chaque
+    image de la caméra (30 fois par seconde)."""
+
+    def __init__(self, temps_lissage: float = 0.05, frequence: int = 200):
+        super().__init__(name="curseur", daemon=True)
+        self._verrou = threading.Lock()
+        self._amortisseur = AmortisseurCritique(temps_lissage)
+        self._periode = 1.0 / frequence
+        self._cible: tuple[float, float] | None = None
+        self._dernier_pose: tuple[int, int] | None = None
+        self._actif = True
+
+    def regler(self, temps_lissage: float, frequence: int) -> None:
+        with self._verrou:
+            self._amortisseur.temps_lissage = temps_lissage
+            self._periode = 1.0 / frequence
+
+    def viser(self, x: int, y: int) -> None:
+        """Nouvelle position demandée (le curseur y glisse en douceur)."""
+        with self._verrou:
+            self._cible = (float(x), float(y))
+
+    def placer(self, x: int, y: int) -> None:
+        """Place le curseur immédiatement (juste avant un clic)."""
+        with self._verrou:
+            self._cible = (float(x), float(y))
+            self._amortisseur.placer(x, y)
+            self._poser(int(x), int(y))
+
+    def arreter(self) -> None:
+        self._actif = False
+
+    def _poser(self, x: int, y: int) -> None:
+        user32.SetCursorPos(x, y)
+        self._dernier_pose = (x, y)
+
+    def run(self) -> None:
+        precedent = time.perf_counter()
+        while self._actif:
+            time.sleep(self._periode)
+            maintenant = time.perf_counter()
+            dt = min(maintenant - precedent, 0.05)
+            precedent = maintenant
+            try:
+                with self._verrou:
+                    if self._cible is None:
+                        continue
+                    reel = position_curseur()
+                    # La vraie souris / le pavé tactile a bougé : on part de là.
+                    if self._dernier_pose is not None and (
+                            abs(reel[0] - self._dernier_pose[0]) > 2
+                            or abs(reel[1] - self._dernier_pose[1]) > 2):
+                        self._amortisseur.placer(*reel)
+                        self._dernier_pose = reel
+                    elif self._amortisseur.position is None:
+                        self._amortisseur.placer(*reel)
+                    x, y = self._amortisseur.avancer(self._cible[0], self._cible[1], dt)
+                    pos = (int(round(x)), int(round(y)))
+                    if pos != self._dernier_pose:
+                        self._poser(*pos)
+                    elif abs(x - self._cible[0]) < 0.5 and abs(y - self._cible[1]) < 0.5:
+                        # Arrivé : on ne touche plus à rien (la vraie souris reste libre).
+                        self._cible = None
+            except Exception:
+                journal.exception("Erreur dans le déplacement fluide du curseur")
 
 
 # --- Clavier visuel (osk.exe) ----------------------------------------------------

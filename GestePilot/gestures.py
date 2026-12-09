@@ -1,9 +1,10 @@
 """Reconnaissance des gestes et logique de commande.
 
 Ce module ne dépend NI de la caméra NI de Windows : il reçoit les 21 points
-de la main (coordonnées normalisées 0..1, image déjà retournée en miroir) et
-renvoie une liste d'actions abstraites (déplacer, appuyer, molette…) que le
-module mouse_keyboard exécute. Il peut donc être testé avec des mains simulées.
+de la main (coordonnées normalisées 0..1, image déjà retournée en miroir,
+avec éventuellement la profondeur z de MediaPipe) et renvoie une liste
+d'actions abstraites (déplacer, cliquer, molette…) que le module
+mouse_keyboard exécute. Il peut donc être testé avec des mains simulées.
 
 Numérotation MediaPipe des 21 points :
   0 poignet
@@ -16,6 +17,7 @@ Numérotation MediaPipe des 21 points :
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Sequence
@@ -31,6 +33,11 @@ MAJEUR_BASE, MAJEUR_PIP, MAJEUR_BOUT = 9, 10, 12
 ANNULAIRE_BASE, ANNULAIRE_PIP, ANNULAIRE_BOUT = 13, 14, 16
 AURICULAIRE_BASE, AURICULAIRE_PIP, AURICULAIRE_BOUT = 17, 18, 20
 
+# Point qui pilote le curseur : la BASE de l'index. Contrairement au bout du
+# doigt, elle ne bouge presque pas quand on fait le « tap » pour cliquer, et
+# elle tremble beaucoup moins : le curseur est plus stable et plus fluide.
+POINT_CURSEUR = INDEX_BASE
+
 # Pour chaque doigt long : (base, articulation PIP, bout).
 DOIGTS = {
     "index": (INDEX_BASE, INDEX_PIP, INDEX_BOUT),
@@ -40,13 +47,15 @@ DOIGTS = {
 }
 
 # Doigts qui peuvent être pincés avec le pouce, avec le point de leur bout.
+# (Le pincement pouce + index ne clique plus, mais il reste suivi pour que
+# seul le doigt le plus proche du pouce compte.)
 DOIGTS_PINCABLES = {"index": INDEX_BOUT, "majeur": MAJEUR_BOUT, "annulaire": ANNULAIRE_BOUT}
 
 
 class Geste(str, Enum):
     AUCUN = "aucun"
     DEPLACER = "deplacer"
-    CLIC_GAUCHE = "clic_gauche"
+    CLIC_GAUCHE = "clic_gauche"   # glisser-déposer en cours (tap maintenu)
     CLIC_DROIT = "clic_droit"
     DEFILER = "defiler"
     CLAVIER = "clavier"
@@ -58,7 +67,7 @@ class Geste(str, Enum):
 LIBELLES = {
     Geste.AUCUN: "Aucun geste",
     Geste.DEPLACER: "Deplacer",
-    Geste.CLIC_GAUCHE: "Clic gauche / glisser",
+    Geste.CLIC_GAUCHE: "Glisser-deposer",
     Geste.CLIC_DROIT: "Clic droit",
     Geste.DEFILER: "Defilement",
     Geste.CLAVIER: "Clavier virtuel",
@@ -77,17 +86,17 @@ GESTES_MAINTENUS = {
 class Mode(str, Enum):
     """État affiché par l'anneau de l'overlay."""
 
-    CACHE = "cache"          # aucune main
+    CACHE = "cache"              # aucune main
     DEPLACEMENT = "deplacement"  # cyan
-    CLIC = "clic"            # vert
-    DEFILEMENT = "defilement"  # orange
-    CLIC_DROIT = "clic_droit"  # violet
-    MAINTIEN = "maintien"    # jaune + arc
-    PAUSE = "pause"          # gris
+    CLIC = "clic"                # vert
+    DEFILEMENT = "defilement"    # orange
+    CLIC_DROIT = "clic_droit"    # violet
+    MAINTIEN = "maintien"        # jaune + arc
+    PAUSE = "pause"              # gris
 
 
 # Types d'actions renvoyées au module mouse_keyboard.
-DEPLACER_CURSEUR = "deplacer"
+DEPLACER_CURSEUR = "deplacer"  # valeur=1 : placer immédiatement (avant un clic)
 GAUCHE_APPUI = "gauche_appui"
 GAUCHE_RELACHE = "gauche_relache"
 CLIC_DROIT = "clic_droit"
@@ -116,6 +125,7 @@ class Resultat:
     progression: float = 0.0
     position: tuple[int, int] | None = None  # position suivie par la main (écran)
     en_pause: bool = False
+    elan_tap: float = 0.0  # mouvement récent de l'index vers la caméra (diagnostic)
 
 
 # ----------------------------------------------------------------------------
@@ -131,6 +141,7 @@ class Mesures:
     pincement: dict[str, float]  # distance pouce <-> bout du doigt (normalisée)
     ecart_index_majeur: float
     ecart_moyen: float       # écart moyen entre bouts de doigts voisins
+    signal_tap: float        # grandit quand l'index s'incline vers la caméra
     points: list[tuple[float, float]]  # points en pixels de l'image
 
 
@@ -145,9 +156,11 @@ def mesurer(points_normalises: Sequence[Sequence[float]], largeur: int, hauteur:
     Toutes les distances sont en pixels puis divisées par la taille de la main
     (poignet -> base du majeur) : les seuils marchent à toutes les distances.
     """
-    pts = [(float(p[0]) * largeur, float(p[1]) * hauteur) for p in points_normalises]
-    if len(pts) != 21:
+    if len(points_normalises) != 21:
         return None
+    pts = [(float(p[0]) * largeur, float(p[1]) * hauteur) for p in points_normalises]
+    # Profondeur MediaPipe (plus petit = plus près de la caméra), à l'échelle de x.
+    prof = [float(p[2]) * largeur if len(p) > 2 else 0.0 for p in points_normalises]
     taille = _distance(pts[POIGNET], pts[MAJEUR_BASE])
     if taille < 1e-6:
         return None
@@ -163,11 +176,16 @@ def mesurer(points_normalises: Sequence[Sequence[float]], largeur: int, hauteur:
         # Tendu : le bout est nettement plus loin du poignet que l'articulation PIP.
         tendu[nom] = d_bout > _distance(poignet, pts[pip]) * cfg.ratio_doigt_tendu
         # Replié (repli franc, comme dans un poing) : non tendu ET le bout est
-        # revenu au niveau de la base du doigt. Un index courbé pour pincer
-        # (bout au-dessus de sa base) n'est donc PAS considéré comme replié.
+        # revenu au niveau de la base du doigt.
         replie[nom] = (not tendu[nom]) and d_bout < _distance(poignet, pts[base]) * cfg.ratio_doigt_replie
     # Pouce : tendu si son bout est plus loin de la base de l'auriculaire que l'articulation IP.
     tendu["pouce"] = d(POUCE_BOUT, AURICULAIRE_BASE) > d(POUCE_IP, AURICULAIRE_BASE)
+
+    # Signal du « tap » : quand l'index bascule vers la caméra, il paraît plus
+    # court à l'image (2D) et son bout se rapproche de la caméra (z).
+    longueur_index = d(INDEX_BASE, INDEX_BOUT)
+    avance_index = (prof[INDEX_BASE] - prof[INDEX_BOUT]) / taille
+    signal_tap = cfg.tap_poids_profondeur * avance_index - longueur_index
 
     pincement = {nom: d(POUCE_BOUT, bout) for nom, bout in DOIGTS_PINCABLES.items()}
     ecarts = [d(INDEX_BOUT, MAJEUR_BOUT), d(MAJEUR_BOUT, ANNULAIRE_BOUT),
@@ -179,6 +197,7 @@ def mesurer(points_normalises: Sequence[Sequence[float]], largeur: int, hauteur:
         pincement=pincement,
         ecart_index_majeur=ecarts[0],
         ecart_moyen=sum(ecarts) / len(ecarts),
+        signal_tap=signal_tap,
         points=pts,
     )
 
@@ -188,13 +207,9 @@ class SuiviPincement:
 
     Entrée sous `pincement_entree`, sortie au-delà de `pincement_sortie`.
     Si plusieurs doigts sont proches du pouce, seul le plus proche compte.
-    Un pincement n'est valide que si l'index n'est pas replié (un poing qui se
-    ferme ne doit jamais provoquer de clic).
-
-    De plus, un doigt replié ne peut pas être « pincé » : sur de vraies images,
-    le pouce replié repose souvent sur le bout du majeur ou de l'annulaire
-    repliés (index pointé, signe V). Sans cette règle, montrer l'index
-    déclencherait un clic droit et le signe V ouvrirait le clavier.
+    Un pincement n'est valide que si l'index n'est pas replié, et un doigt
+    replié ne peut pas être « pincé » (sur de vraies images, le pouce replié
+    repose souvent sur le bout du majeur ou de l'annulaire repliés).
     """
 
     def __init__(self) -> None:
@@ -220,7 +235,7 @@ class SuiviPincement:
 
 
 def classer(m: Mesures, doigt_pince: str | None, en_pause: bool, cfg: Config) -> Geste:
-    """Geste brut de l'image, selon l'ordre de priorité imposé."""
+    """Geste brut de l'image, selon l'ordre de priorité."""
     t, r = m.tendu, m.replie
     # 1. Le poing est testé EN PREMIER.
     if all(r[n] for n in DOIGTS):
@@ -242,13 +257,98 @@ def classer(m: Mesures, doigt_pince: str | None, en_pause: bool, cfg: Config) ->
     # 6. Clic droit : pouce + majeur.
     if doigt_pince == "majeur":
         return Geste.CLIC_DROIT
-    # 7. Clic gauche / glisser : pouce + index.
-    if doigt_pince == "index":
-        return Geste.CLIC_GAUCHE
-    # 8. Déplacement : index seul tendu.
+    # 7. Déplacement : index seul tendu. (Le clic gauche est un « tap » de
+    #    l'index, détecté pendant le déplacement par DetecteurTap.)
     if t["index"] and not t["majeur"] and not t["annulaire"] and not t["auriculaire"]:
         return Geste.DEPLACER
     return Geste.AUCUN
+
+
+# ----------------------------------------------------------------------------
+# Détection du « tap » (petit mouvement sec de l'index vers la caméra)
+# ----------------------------------------------------------------------------
+
+
+class EtatTap(str, Enum):
+    REPOS = "repos"
+    ALLER = "aller"      # l'index part vers la caméra (on attend son retour)
+    APPUYE = "appuye"    # maintenu : glisser-déposer en cours
+
+
+class DetecteurTap:
+    """Reconnaît un mouvement SEC de l'index vers la caméra puis son retour.
+
+    - « élan » = combien le signal a monté pendant les `tap_fenetre` dernières
+      secondes. Un mouvement lent (main qui tourne doucement) ne monte pas assez
+      vite : il est ignoré.
+    - Si l'élan dépasse `tap_seuil` : début du tap (le curseur se fige).
+    - Si l'index revient (à mi-chemin) : clic.
+    - S'il reste incliné plus de `delai_deblocage_glisser` : bouton enfoncé et
+      glisser-déposer, jusqu'au retour de l'index.
+    - Mouvement trop ample ou index replié : c'est un poing qui se ferme, annulé.
+    """
+
+    def __init__(self) -> None:
+        self.reinitialiser()
+
+    def reinitialiser(self) -> None:
+        self.etat = EtatTap.REPOS
+        self._historique: deque[tuple[float, float]] = deque()
+        self._lisse: float | None = None
+        self.t_debut = 0.0       # moment où l'index a commencé à partir
+        self.t_detection = 0.0
+        self._reference = 0.0
+        self._sommet = 0.0
+        self._pret_a = 0.0       # pas de nouveau tap avant ce moment
+        self.elan = 0.0
+
+    def oublier(self, t: float, delai: float = 0.0) -> None:
+        """Repart de zéro (après un clic, une annulation…)."""
+        self.etat = EtatTap.REPOS
+        self._historique.clear()
+        self._pret_a = max(self._pret_a, t + delai)
+
+    def mettre_a_jour(self, signal: float, t: float, index_replie: bool, autorise: bool,
+                      cfg: Config) -> str | None:
+        """Renvoie "debut", "clic", "appui", "relache", "annule" ou None."""
+        # Léger lissage contre le bruit de MediaPipe.
+        self._lisse = signal if self._lisse is None else 0.4 * self._lisse + 0.6 * signal
+        s = self._lisse
+        self._historique.append((t, s))
+        while self._historique and t - self._historique[0][0] > cfg.tap_fenetre:
+            self._historique.popleft()
+        t_min, s_min = min(self._historique, key=lambda e: e[1])
+        self.elan = s - s_min
+
+        if self.etat == EtatTap.REPOS:
+            if autorise and t >= self._pret_a and not index_replie and self.elan > cfg.tap_seuil:
+                self.etat = EtatTap.ALLER
+                self.t_debut, self.t_detection = t_min, t
+                self._reference, self._sommet = s_min, s
+                return "debut"
+            return None
+
+        self._sommet = max(self._sommet, s)
+        amplitude = self._sommet - self._reference
+        revenu = s <= self._reference + cfg.tap_retour * amplitude
+
+        if self.etat == EtatTap.ALLER:
+            if index_replie or amplitude > cfg.tap_amplitude_max:
+                self.oublier(t, cfg.tap_intervalle_min)
+                return "annule"
+            if revenu:
+                self.oublier(t, cfg.tap_intervalle_min)
+                return "clic"
+            if t - self.t_detection >= cfg.delai_deblocage_glisser:
+                self.etat = EtatTap.APPUYE
+                return "appui"
+            return None
+
+        # APPUYE (glisser-déposer)
+        if revenu or index_replie:
+            self.oublier(t, cfg.tap_intervalle_min)
+            return "relache"
+        return None
 
 
 # ----------------------------------------------------------------------------
@@ -265,9 +365,12 @@ class MoteurGestes:
         self.hauteur_ecran = hauteur_ecran
         self.filtre = OneEuroFilter2D(cfg.filtre_min_cutoff, cfg.filtre_beta, cfg.filtre_d_cutoff)
         self.pincement = SuiviPincement()
+        self.tap = DetecteurTap()
         self.en_pause = False
         self.curseur: tuple[int, int] | None = None  # dernière position envoyée
         self.bouton_gauche_enfonce = False
+        self._historique_curseur: deque[tuple[float, tuple[int, int]]] = deque()
+        self._dernier_clic: tuple[float, tuple[int, int]] | None = None
         self._reinitialiser_main()
 
     # -- réglages ---------------------------------------------------------
@@ -284,21 +387,22 @@ class MoteurGestes:
         self._compteur = 0
         self._debut_geste = 0.0
         self._maintien_fait = False
-        self._debut_pincement = 0.0
-        self._fin_gel = -1.0          # gel du curseur après un relâchement
+        self._fin_gel = -1.0          # gel du curseur après un clic / relâchement
         self._flash_jusqu_a = -1.0    # flash violet du clic droit
+        self._flash_clic_jusqu_a = -1.0  # flash vert du clic gauche
         self._neutre_y = 0.0          # point neutre du défilement
         self._cumul_molette = 0.0
         self._y_index = 0.0
         self._y_majeur = 0.0
         self._t_prec: float | None = None
         self._bougeait = False
-        self._decalage = (0.0, 0.0)
         self._decalage_debut = (0.0, 0.0)
         self._decalage_t0 = 0.0
         self._decalage_decroit = False
         self.pincement.reinitialiser()
+        self.tap.reinitialiser()
         self.filtre.reinitialiser()
+        self._historique_curseur.clear()
 
     def _relacher_bouton(self, actions: list[Action]) -> None:
         if self.bouton_gauche_enfonce:
@@ -314,6 +418,7 @@ class MoteurGestes:
             self._candidat, self._compteur = Geste.AUCUN, 0
             self.en_pause = en_pause
             self._relacher_bouton(actions)
+            self.tap.oublier(t)
         return actions
 
     # -- transitions entre gestes stables -------------------------------------
@@ -324,22 +429,25 @@ class MoteurGestes:
             self._fin_gel = t + self.cfg.gel_apres_relachement
         elif geste == Geste.CLIC_DROIT:
             self._fin_gel = t + self.cfg.gel_apres_relachement
+        if geste in (Geste.DEPLACER, Geste.CLIC_GAUCHE):
+            self.tap.oublier(t)
 
-    def _entrer_geste(self, geste: Geste, m: Mesures, t: float, actions: list[Action]) -> None:
+    def _entrer_geste(self, geste: Geste, t: float, actions: list[Action]) -> None:
         self._debut_geste = t
         self._maintien_fait = False
-        if geste == Geste.CLIC_GAUCHE:
+        if geste == Geste.CLIC_DROIT:
             if self.curseur is not None:
-                actions.append(Action(DEPLACER_CURSEUR, *self.curseur))
-            actions.append(Action(GAUCHE_APPUI))
-            self.bouton_gauche_enfonce = True
-            self._debut_pincement = t
-        elif geste == Geste.CLIC_DROIT:
+                actions.append(Action(DEPLACER_CURSEUR, *self.curseur, valeur=1))
             actions.append(Action(CLIC_DROIT))
             self._flash_jusqu_a = t + self.cfg.duree_flash_clic_droit
         elif geste == Geste.DEFILER:
             self._neutre_y = self._hauteur_defilement()
             self._cumul_molette = 0.0
+
+    def _changer_geste(self, nouveau: Geste, t: float, actions: list[Action]) -> None:
+        self._quitter_geste(self.stable, t, actions)
+        self.stable = nouveau
+        self._entrer_geste(nouveau, t, actions)
 
     def _hauteur_defilement(self) -> float:
         # Hauteur normalisée (0..1) du milieu des bouts de l'index et du majeur.
@@ -359,6 +467,16 @@ class MoteurGestes:
         xi = int(round(min(max(x, 0), self.largeur_ecran - 1)))
         yi = int(round(min(max(y, 0), self.hauteur_ecran - 1)))
         return xi, yi
+
+    def _curseur_a(self, t: float) -> tuple[int, int] | None:
+        """Position du curseur à l'instant t (pour cliquer là où était le
+        curseur AVANT le début du tap, même s'il a un peu bougé depuis)."""
+        position = self.curseur
+        for instant, pos in reversed(self._historique_curseur):
+            position = pos
+            if instant <= t:
+                break
+        return position
 
     # -- boucle principale -----------------------------------------------------
 
@@ -384,14 +502,16 @@ class MoteurGestes:
         # --- Geste brut puis stabilisation (N images consécutives identiques).
         doigt = self.pincement.mettre_a_jour(m, cfg)
         brut = classer(m, doigt, self.en_pause, cfg)
+        if self.tap.etat != EtatTap.REPOS and brut in (Geste.AUCUN, Geste.DEPLACER):
+            # Pendant un tap, l'index incliné peut sembler « non tendu » :
+            # on garde le geste en cours.
+            brut = self.stable
         if brut == self._candidat:
             self._compteur += 1
         else:
             self._candidat, self._compteur = brut, 1
         if self._compteur >= cfg.images_stables and brut != self.stable:
-            self._quitter_geste(self.stable, t, actions)
-            self.stable = brut
-            self._entrer_geste(brut, m, t, actions)
+            self._changer_geste(brut, t, actions)
 
         # --- Gestes à maintenir (clavier, main ouverte, poing).
         progression = 0.0
@@ -410,12 +530,18 @@ class MoteurGestes:
                 elif self.stable == Geste.MAIN_OUVERTE:
                     actions.append(Action(VUE_FENETRES))
 
-        # --- Position du curseur demandée par la main (bout de l'index, filtré).
-        cible = self._vers_ecran(*points[INDEX_BOUT][:2])
+        # --- Clic gauche par « tap » de l'index.
+        autorise = not self.en_pause and self.stable == Geste.DEPLACER
+        evenement = self.tap.mettre_a_jour(m.signal_tap, t, m.replie["index"], autorise, cfg)
+        if not self.en_pause:
+            self._gerer_tap(evenement, t, actions)
+
+        # --- Position demandée par la main (base de l'index, filtrée).
+        cible = self._vers_ecran(*points[POINT_CURSEUR][:2])
         fx, fy = self.filtre(cible[0], cible[1], t)
 
         if not self.en_pause:
-            self._gerer_curseur(m, fx, fy, t, actions)
+            self._gerer_curseur(fx, fy, t, actions)
             if self.stable == Geste.DEFILER:
                 self._gerer_defilement(dt, actions)
 
@@ -428,53 +554,91 @@ class MoteurGestes:
             progression=progression,
             position=position,
             en_pause=self.en_pause,
+            elan_tap=self.tap.elan,
         )
 
-    def _gerer_curseur(self, m: Mesures, fx: float, fy: float, t: float,
-                       actions: list[Action]) -> None:
+    def _gerer_tap(self, evenement: str | None, t: float, actions: list[Action]) -> None:
         cfg = self.cfg
-        glisser = (self.stable == Geste.CLIC_GAUCHE
-                   and t - self._debut_pincement >= cfg.delai_deblocage_glisser)
+        if evenement == "debut":
+            # On revient là où était le curseur au tout début du mouvement.
+            position = self._curseur_a(self.tap.t_debut)
+            # Double-clic : si le clic précédent est tout récent et tout proche,
+            # on clique exactement au même endroit (sinon Windows ne le reconnaît pas).
+            if self._dernier_clic is not None and position is not None:
+                t_clic, pos_clic = self._dernier_clic
+                if t - t_clic < cfg.double_clic_delai and \
+                        math.dist(pos_clic, position) < cfg.double_clic_distance:
+                    position = pos_clic
+            if position is not None:
+                self.curseur = position
+        elif evenement == "clic":
+            if self.curseur is not None:
+                actions.append(Action(DEPLACER_CURSEUR, *self.curseur, valeur=1))
+            actions.append(Action(GAUCHE_APPUI))
+            actions.append(Action(GAUCHE_RELACHE))
+            self._dernier_clic = (t, self.curseur) if self.curseur is not None else None
+            self._fin_gel = t + cfg.gel_apres_relachement
+            self._flash_clic_jusqu_a = t + cfg.duree_flash_clic_droit
+        elif evenement == "appui":
+            if self.curseur is not None:
+                actions.append(Action(DEPLACER_CURSEUR, *self.curseur, valeur=1))
+            actions.append(Action(GAUCHE_APPUI))
+            self.bouton_gauche_enfonce = True
+            self.stable = Geste.CLIC_GAUCHE
+            self._candidat, self._compteur = Geste.CLIC_GAUCHE, cfg.images_stables
+            self._debut_geste = t
+        elif evenement == "relache" and self.stable == Geste.CLIC_GAUCHE:
+            self._relacher_bouton(actions)
+            self._fin_gel = t + cfg.gel_apres_relachement
+            self.stable = Geste.DEPLACER
+            self._candidat, self._compteur = Geste.DEPLACER, cfg.images_stables
+
+    def _gerer_curseur(self, fx: float, fy: float, t: float, actions: list[Action]) -> None:
+        cfg = self.cfg
+        glisser = self.stable == Geste.CLIC_GAUCHE
         peut_bouger = self.stable == Geste.DEPLACER or glisser
-        # Anti-tremblement : curseur figé quand le pouce s'approche de l'index,
-        # et pendant un court instant après un relâchement.
-        if self.stable == Geste.DEPLACER and m.pincement["index"] < cfg.distance_gel_clic:
-            peut_bouger = False
-        if t < self._fin_gel:
+        # Curseur figé pendant l'aller d'un tap et juste après un clic.
+        if self.tap.etat == EtatTap.ALLER or t < self._fin_gel:
             peut_bouger = False
 
         if not peut_bouger:
             self._bougeait = False
-            return
-
-        if not self._bougeait:
-            # Reprise du mouvement : on calcule un décalage pour éviter tout saut.
-            if self.curseur is None:
-                self._decalage_debut = (0.0, 0.0)
-            else:
-                self._decalage_debut = (self.curseur[0] - fx, self.curseur[1] - fy)
-            self._decalage_t0 = t
-            # Pendant un glisser, le décalage est conservé ; sinon il revient à zéro.
-            self._decalage_decroit = not glisser
-            self._bougeait = True
-
-        if self._decalage_decroit and cfg.retour_decalage > 0:
-            k = max(0.0, 1.0 - (t - self._decalage_t0) / cfg.retour_decalage)
-        elif self._decalage_decroit:
-            k = 0.0
         else:
-            k = 1.0
-        dx, dy = self._decalage_debut[0] * k, self._decalage_debut[1] * k
-        nouveau = self._borner(fx + dx, fy + dy)
-        if nouveau != self.curseur:
-            self.curseur = nouveau
-            actions.append(Action(DEPLACER_CURSEUR, *nouveau))
+            if not self._bougeait:
+                # Reprise du mouvement : décalage pour éviter tout saut.
+                if self.curseur is None:
+                    self._decalage_debut = (0.0, 0.0)
+                else:
+                    self._decalage_debut = (self.curseur[0] - fx, self.curseur[1] - fy)
+                self._decalage_t0 = t
+                # Pendant un glisser, le décalage est conservé ; sinon il revient
+                # doucement à zéro.
+                self._decalage_decroit = not glisser
+                self._bougeait = True
+
+            if self._decalage_decroit and cfg.retour_decalage > 0:
+                k = max(0.0, 1.0 - (t - self._decalage_t0) / cfg.retour_decalage)
+                k = k * k * (3 - 2 * k)  # courbe douce (pas d'à-coup en fin de retour)
+            elif self._decalage_decroit:
+                k = 0.0
+            else:
+                k = 1.0
+            dx, dy = self._decalage_debut[0] * k, self._decalage_debut[1] * k
+            nouveau = self._borner(fx + dx, fy + dy)
+            if nouveau != self.curseur:
+                self.curseur = nouveau
+                actions.append(Action(DEPLACER_CURSEUR, *nouveau))
+
+        # Historique court des positions (pour le retour au début d'un tap).
+        if self.curseur is not None:
+            self._historique_curseur.append((t, self.curseur))
+            while self._historique_curseur and t - self._historique_curseur[0][0] > 1.0:
+                self._historique_curseur.popleft()
 
     def _gerer_defilement(self, dt: float, actions: list[Action]) -> None:
         """Joystick vertical : monter la main = défiler vers le haut."""
         cfg = self.cfg
-        y = self._hauteur_defilement()
-        ecart = self._neutre_y - y  # positif si la main est montée
+        ecart = self._neutre_y - self._hauteur_defilement()  # positif si la main est montée
         if abs(ecart) <= cfg.zone_morte_defilement:
             return
         vitesse = math.copysign(abs(ecart) - cfg.zone_morte_defilement, ecart) * cfg.vitesse_defilement
@@ -491,7 +655,8 @@ class MoteurGestes:
             return Mode.MAINTIEN
         if self.en_pause:
             return Mode.PAUSE
-        if self.bouton_gauche_enfonce:
+        if self.bouton_gauche_enfonce or self.tap.etat != EtatTap.REPOS \
+                or t < self._flash_clic_jusqu_a:
             return Mode.CLIC
         if self.stable == Geste.DEFILER:
             return Mode.DEFILEMENT

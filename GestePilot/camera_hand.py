@@ -119,8 +119,9 @@ class DetecteurMain:
         self._detecteur = vision.HandLandmarker.create_from_options(options)
         self._dernier_ts = -1
 
-    def detecter(self, image_bgr: np.ndarray) -> list[tuple[float, float]] | None:
-        """Renvoie les 21 points normalisés (x, y) de la main, ou None."""
+    def detecter(self, image_bgr: np.ndarray) -> list[tuple[float, float, float]] | None:
+        """Renvoie les 21 points normalisés (x, y, z) de la main, ou None.
+        z = profondeur relative (plus petit = plus près de la caméra)."""
         # Horodatage en millisecondes strictement croissant (exigé par le mode VIDEO).
         ts = int(time.monotonic() * 1000)
         if ts <= self._dernier_ts:
@@ -131,7 +132,7 @@ class DetecteurMain:
         resultat = self._detecteur.detect_for_video(image_mp, ts)
         if not resultat.hand_landmarks:
             return None
-        return [(p.x, p.y) for p in resultat.hand_landmarks[0]]
+        return [(p.x, p.y, p.z) for p in resultat.hand_landmarks[0]]
 
     def fermer(self) -> None:
         try:
@@ -143,19 +144,29 @@ class DetecteurMain:
 # --- Fenêtre de contrôle « Afficher la caméra » ------------------------------------------
 
 def dessiner(image: np.ndarray, points, texte_geste: str, ips: float, en_pause: bool,
-             zone: tuple[float, float, float, float]) -> np.ndarray:
+             zone: tuple[float, float, float, float], elan_tap: float = 0.0,
+             seuil_tap: float = 0.0) -> np.ndarray:
     """Dessine la zone active, les 21 points, le geste et les FPS (textes sans accents)."""
     h, w = image.shape[:2]
     x0, x1, y0, y1 = zone
     cv2.rectangle(image, (int(x0 * w), int(y0 * h)), (int(x1 * w), int(y1 * h)), (255, 200, 0), 1)
     if points:
-        pts = [(int(x * w), int(y * h)) for x, y in points]
+        pts = [(int(p[0] * w), int(p[1] * h)) for p in points]
         for a, b in LIAISONS_MAIN:
             cv2.line(image, pts[a], pts[b], (255, 255, 255), 2)
         for i, p in enumerate(pts):
             couleur = (0, 0, 255) if i in (4, 8, 12, 16, 20) else (0, 200, 0)
             cv2.circle(image, p, 5, couleur, -1)
+        cv2.circle(image, pts[5], 9, (255, 255, 0), 2)  # point qui pilote le curseur
     lignes = [f"Geste : {texte_geste}", f"FPS : {ips:.0f}"]
+    if seuil_tap > 0:
+        # Jauge du tap : le clic part quand elle dépasse le seuil.
+        lignes.append(f"Tap : {elan_tap:.2f} / seuil {seuil_tap:.2f}")
+        largeur = int(min(elan_tap / (2 * seuil_tap), 1.0) * 200)
+        couleur = (0, 230, 0) if elan_tap > seuil_tap else (200, 200, 200)
+        cv2.rectangle(image, (10, h - 30), (10 + largeur, h - 12), couleur, -1)
+        cv2.rectangle(image, (10, h - 30), (210, h - 12), (255, 255, 255), 1)
+        cv2.line(image, (110, h - 34), (110, h - 8), (0, 0, 255), 2)
     if en_pause:
         lignes.append("EN PAUSE (poing 1 s ou Ctrl+Alt+G pour reprendre)")
     for i, ligne in enumerate(lignes):

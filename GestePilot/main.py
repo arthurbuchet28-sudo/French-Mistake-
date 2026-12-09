@@ -160,8 +160,18 @@ class Travailleur(threading.Thread):
         t_prec = time.monotonic()
         derniere_verif_config = time.monotonic()
 
+        # Déplacement fluide du curseur (~200 fois par seconde).
+        lisseur = mk.LisseurCurseur(cfg.lissage_affichage, cfg.frequence_curseur)
+        lisseur.start()
+
+        def deplacer_curseur(a) -> None:
+            if a.valeur:  # placement immédiat, juste avant un clic
+                lisseur.placer(a.x, a.y)
+            else:
+                lisseur.viser(a.x, a.y)
+
         executer = {
-            g.DEPLACER_CURSEUR: lambda a: mk.deplacer(a.x, a.y),
+            g.DEPLACER_CURSEUR: deplacer_curseur,
             g.GAUCHE_APPUI: lambda a: mk.gauche_appui(),
             g.GAUCHE_RELACHE: lambda a: mk.gauche_relache(),
             g.CLIC_DROIT: lambda a: mk.clic_droit(),
@@ -193,6 +203,7 @@ class Travailleur(threading.Thread):
                         ancien = cfg
                         cfg = config.charger()
                         moteur.appliquer_config(cfg)
+                        lisseur.regler(cfg.lissage_affichage, cfg.frequence_curseur)
                         journal.info("Réglages rechargés")
                         if (ancien.index_camera, ancien.largeur_camera, ancien.hauteur_camera) != \
                                 (cfg.index_camera, cfg.largeur_camera, cfg.hauteur_camera):
@@ -273,7 +284,8 @@ class Travailleur(threading.Thread):
                 if self.etat.camera_visible():
                     vue = camera_hand.dessiner(image, points, g.LIBELLES[res.geste], ips,
                                                res.en_pause, (cfg.zone_x_min, cfg.zone_x_max,
-                                                              cfg.zone_y_min, cfg.zone_y_max))
+                                                              cfg.zone_y_min, cfg.zone_y_max),
+                                               res.elan_tap, cfg.tap_seuil)
                     cv2.imshow(self.TITRE_FENETRE, vue)
                     cv2.waitKey(1)
                     fenetre_ouverte = True
@@ -300,6 +312,7 @@ class Travailleur(threading.Thread):
             # Ne jamais laisser un bouton enfoncé en quittant.
             if moteur.bouton_gauche_enfonce:
                 mk.gauche_relache()
+            lisseur.arreter()
             camera.fermer()
             detecteur.fermer()
             self._fermer_fenetre(fenetre_ouverte)

@@ -69,3 +69,43 @@ class OneEuroFilter2D:
 
     def __call__(self, x: float, y: float, t: float) -> tuple[float, float]:
         return self.fx(x, t), self.fy(y, t)
+
+
+class AmortisseurCritique:
+    """Fait glisser une position vers une cible, sans à-coups ni dépassement.
+
+    La caméra ne donne que ~30 positions par seconde : déplacer le curseur
+    directement le ferait avancer par petits sauts. Cet amortisseur (ressort
+    « critiquement amorti ») est appelé beaucoup plus souvent (~200 fois par
+    seconde) et fait glisser le curseur en continu, avec une vitesse qui varie
+    en douceur. `temps_lissage` (secondes) règle la douceur : plus grand = plus
+    fluide mais un peu plus de retard.
+    """
+
+    def __init__(self, temps_lissage: float = 0.05):
+        self.temps_lissage = temps_lissage
+        self.position: list[float] | None = None
+        self.vitesse = [0.0, 0.0]
+
+    def placer(self, x: float, y: float) -> None:
+        """Saut immédiat (avant un clic, ou quand la vraie souris a bougé)."""
+        self.position = [float(x), float(y)]
+        self.vitesse = [0.0, 0.0]
+
+    def avancer(self, cible_x: float, cible_y: float, dt: float) -> tuple[float, float]:
+        if self.position is None:
+            self.placer(cible_x, cible_y)
+            return cible_x, cible_y
+        if self.temps_lissage <= 0 or dt <= 0:
+            if self.temps_lissage <= 0:
+                self.placer(cible_x, cible_y)
+            return self.position[0], self.position[1]
+        omega = 2.0 / self.temps_lissage
+        x = omega * dt
+        amorti = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+        for i, cible in enumerate((cible_x, cible_y)):
+            ecart = self.position[i] - cible
+            temp = (self.vitesse[i] + omega * ecart) * dt
+            self.vitesse[i] = (self.vitesse[i] - omega * temp) * amorti
+            self.position[i] = cible + (ecart + temp) * amorti
+        return self.position[0], self.position[1]

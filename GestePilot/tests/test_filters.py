@@ -78,3 +78,50 @@ def test_config_valeurs_utilisateur_et_erreurs(tmp_path):
     chemin.write_text("{ ceci n'est pas du json", encoding="utf-8")
     assert charger(chemin) == Config()
     assert chemin.read_text(encoding="utf-8").startswith("{ ceci")  # fichier non écrasé
+
+
+# --- Amortisseur (déplacement fluide du curseur à ~200 Hz) ---
+
+from filters import AmortisseurCritique  # noqa: E402
+
+
+def test_amortisseur_glisse_sans_saut_ni_depassement():
+    a = AmortisseurCritique(0.05)
+    a.placer(0, 0)
+    positions = []
+    t = 0.0
+    while t < 0.5:
+        # La caméra donne une nouvelle cible toutes les 33 ms (marches d'escalier).
+        cible = min(int(t / (1 / 30)) * 20.0, 200.0)
+        positions.append(a.avancer(cible, 0, 1 / 200)[0])
+        t += 1 / 200
+    pas = [b - a_ for a_, b in zip(positions, positions[1:])]
+    assert max(pas) < 6           # jamais de saut (les marches font 20 px)
+    assert min(pas) > -1e-6       # ne repart jamais en arrière
+    assert max(positions) <= 200 + 1e-6  # pas de dépassement
+    assert positions[-1] == pytest.approx(200, abs=1)
+
+
+def test_amortisseur_placer_est_immediat():
+    a = AmortisseurCritique(0.05)
+    a.placer(10, 10)
+    a.avancer(500, 500, 0.005)
+    a.placer(42, 43)
+    assert a.avancer(42, 43, 0.005) == pytest.approx((42, 43))
+
+
+# --- Mise à jour d'un ancien config.json ---
+
+def test_migration_ancienne_config(tmp_path):
+    chemin = tmp_path / "config.json"
+    ancien = {"filtre_min_cutoff": 1.2, "filtre_beta": 0.05, "zone_y_min": 0.20,
+              "distance_gel_clic": 0.4, "index_camera": 1}
+    chemin.write_text(json.dumps(ancien), encoding="utf-8")
+    cfg = charger(chemin)
+    assert cfg.filtre_min_cutoff == Config().filtre_min_cutoff  # ancien défaut -> nouveau
+    assert cfg.filtre_beta == 0.05                             # modifié par l'utilisateur : gardé
+    assert cfg.index_camera == 1
+    donnees = json.loads(chemin.read_text(encoding="utf-8"))
+    assert "distance_gel_clic" not in donnees
+    assert donnees["version_config"] == 2
+    assert "tap_seuil" in donnees

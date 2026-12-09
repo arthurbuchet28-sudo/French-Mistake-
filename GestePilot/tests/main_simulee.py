@@ -101,3 +101,21 @@ def poing(centre=(320, 420), S=100.0):
 
 def interpoler(a, b, k):
     return [(pa[0] + (pb[0] - pa[0]) * k, pa[1] + (pb[1] - pa[1]) * k) for pa, pb in zip(a, b)]
+
+
+def tap(angle, centre=(320, 420), S=100.0):
+    """Pose « déplacer » avec l'index incliné de `angle` degrés vers la caméra.
+
+    Vu par la caméra, l'index paraît plus court (cos) et son bout se rapproche
+    de la caméra (z négatif, à l'échelle de la largeur de l'image).
+    """
+    points = deplacer(centre=centre, S=S)
+    a = math.radians(angle)
+    bx, by = BASES["index"]
+    sortie = [(x, y, 0.0) for x, y in points]
+    for i, longueur in ((6, 0.45), (7, 0.70), (8, 0.90)):
+        x = centre[0] + bx * S
+        y = centre[1] + (by - longueur * math.cos(a)) * S
+        z = -longueur * math.sin(a) * S
+        sortie[i] = (x / LARGEUR, y / HAUTEUR, z / LARGEUR)
+    return sortie

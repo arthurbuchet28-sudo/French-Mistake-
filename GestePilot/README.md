@@ -11,7 +11,7 @@ Contrôlez votre PC Windows avec les doigts d'une main, filmés par la webcam de
    - S'il manque Python 3.12 ou 3.13, le script propose de l'installer (répondez `O`). Si on vous demande ensuite de relancer `INSTALLER.bat`, fermez la fenêtre et double-cliquez de nouveau dessus.
    - Le script crée un environnement Python isolé (`.venv`), installe les bibliothèques et télécharge le modèle de détection de la main (~8 Mo).
    - Attendez le message **« Installation terminee »**.
-3. **Testez la détection :** double-cliquez sur `TEST_CAMERA.bat`. Une fenêtre montre votre main, les 21 points détectés, le geste reconnu et le nombre d'images par seconde (FPS). Le rectangle bleu est la « zone active » (voir plus bas).
+3. **Testez la détection :** double-cliquez sur `TEST_CAMERA.bat`. Une fenêtre montre votre main, les 21 points détectés, le geste reconnu, le nombre d'images par seconde (FPS) et la **jauge du tap** (en bas à gauche). Le rectangle bleu est la « zone active » (voir plus bas) et le cercle bleu clair, à la base de l'index, est le point qui pilote le curseur.
 4. **Utilisation normale :** double-cliquez sur `LANCER.bat`. Aucune fenêtre ne s'ouvre ; la notification « GestePilot est actif » apparaît et l'icône verte se place dans la zone de notification (elle est parfois cachée derrière la petite flèche `^`).
 5. **Démarrage automatique (facultatif) :** `DEMARRAGE_AUTO_ACTIVER.bat` lance GestePilot à chaque ouverture de session Windows. `DEMARRAGE_AUTO_DESACTIVER.bat` annule cela.
 
@@ -25,9 +25,9 @@ Tenez la main face à la caméra, paume vers l'écran, à environ 40–70 cm.
 
 | # | Geste | Commande |
 |---|-------|----------|
-| 1 | ☝️ **Index tendu**, les autres doigts repliés | **Déplacer le curseur** (il suit le bout de l'index) |
-| 2 | 👌 **Pincer brièvement** le bout du pouce et le bout de l'index | **Clic gauche** (deux pincements rapides = double-clic) |
-| 3 | 👌 **Garder pincé** pouce + index en bougeant la main, puis ouvrir | **Glisser-déposer** |
+| 1 | ☝️ **Index tendu**, les autres doigts repliés | **Déplacer le curseur** : bougez la main, le curseur suit la base de l'index |
+| 2 | ☝️ **Petit mouvement sec de l'index vers la caméra**, puis retour (comme si vous tapotiez l'écran) | **Clic gauche** (deux taps rapides = double-clic) |
+| 3 | ☝️ **Index incliné vers la caméra et maintenu** (≈ 0,35 s), bougez la main, puis redressez l'index | **Glisser-déposer** |
 | 4 | Pincer le bout du pouce et le bout du **majeur** | **Clic droit** (un seul par pincement) |
 | 5 | ✌️ **Index et majeur tendus et collés**, annulaire et auriculaire repliés | **Défilement** : montez la main pour défiler vers le haut, descendez-la pour défiler vers le bas. Plus l'écart est grand, plus c'est rapide. |
 | 6 | Pincer le pouce et l'**annulaire** pendant **0,6 s** | **Ouvrir / fermer le clavier visuel** de Windows (pour écrire sans clavier) |
@@ -41,16 +41,23 @@ Tenez la main face à la caméra, paume vers l'écran, à environ 40–70 cm.
 | Couleur | Signification |
 |---------|---------------|
 | Cyan | déplacement |
-| Vert | clic ou glisser en cours (bouton gauche enfoncé) |
+| Vert | tap en cours, clic, ou glisser-déposer (bouton gauche enfoncé) |
 | Orange | défilement |
 | Violet (bref) | clic droit |
 | Jaune + arc | geste à maintenir en cours (clavier, main ouverte, poing) : l'arc montre la progression |
 | Gris | en pause, main détectée |
 | (rien) | aucune main détectée : GestePilot ne touche à rien, votre souris et votre pavé tactile fonctionnent normalement |
 
-### Comment le clic reste précis
+### Le clic par « tap »
 
-Quand le pouce s'approche de l'index, le curseur se **fige** pour que le geste de pincer ne déplace pas la cible. Si vous gardez le pincement plus de 0,3 s, le curseur se débloque (glisser-déposer) sans sauter. Après le relâchement, le curseur reste figé 150 ms, puis rejoint doucement votre index.
+- Le geste est **court et sec** : l'index bascule un peu vers la caméra puis revient, comme pour tapoter une vitre. Un mouvement lent (main qui tourne doucement) ne clique pas, et fermer le poing ne clique jamais.
+- Le curseur est piloté par la **base** de l'index, qui ne bouge presque pas pendant le tap. Et dès que le tap est détecté, le curseur se **fige** et revient à l'endroit où il était juste avant le geste : le clic tombe exactement sur la cible.
+- Pour un **double-clic**, faites deux taps rapides : le deuxième clic est placé exactement au même endroit que le premier.
+- Si les clics se déclenchent difficilement ou trop facilement, ouvrez `TEST_CAMERA.bat` et regardez la **jauge « Tap »** en bas à gauche : le clic part quand la barre dépasse le trait rouge (elle devient verte). Réglez ensuite `tap_seuil` (voir les réglages).
+
+### Fluidité
+
+La caméra ne donne qu'environ 30 images par seconde. Pour éviter les à-coups, GestePilot fait **glisser** le curseur en continu environ 200 fois par seconde entre deux images, et lisse les petits tremblements de la main. Après un clic, le curseur reste figé 150 ms puis rejoint doucement votre main.
 
 ### La zone active
 
@@ -74,7 +81,7 @@ Seule la partie centrale de l'image de la caméra est utilisée (de 20 % à 80 %
 - **Fond :** un fond uni et sans autre main/visage près de la main aide la détection.
 - **Mouvements :** faites des gestes nets et tenez-les un court instant (le geste doit être stable sur 3 images, soit ~0,1 s).
 - **Fatigue :** posez le coude sur la table et bougez surtout le poignet. Faites une pause avec le poing (ou `Ctrl+Alt+G`) quand vous ne vous en servez pas.
-- **Écrire :** ouvrez le clavier visuel (pouce + annulaire 0,6 s), puis « cliquez » sur les touches avec le pincement pouce + index.
+- **Écrire :** ouvrez le clavier visuel (pouce + annulaire 0,6 s), puis « cliquez » sur les touches avec un tap de l'index.
 
 ---
 
@@ -92,7 +99,7 @@ Les distances « de main » sont exprimées en **tailles de main** (distance poi
 | `images_par_seconde_en_pause` | 10 | Rythme réduit pendant une pause par le poing |
 | `liberer_camera_en_pause` | true | En pause par `Ctrl+Alt+G` ou par le menu, la caméra est libérée et son voyant s'éteint |
 | `zone_x_min`, `zone_x_max` | 0.20, 0.80 | Partie de l'image (largeur) projetée sur tout l'écran |
-| `zone_y_min`, `zone_y_max` | 0.20, 0.75 | Partie de l'image (hauteur) projetée sur tout l'écran |
+| `zone_y_min`, `zone_y_max` | 0.25, 0.75 | Partie de l'image (hauteur) projetée sur tout l'écran (position de la base de l'index) |
 | `confiance_detection` | 0.6 | Confiance minimale pour détecter une main |
 | `confiance_presence` | 0.6 | Confiance minimale de présence de la main |
 | `confiance_suivi` | 0.5 | Confiance minimale du suivi d'une image à l'autre |
@@ -100,17 +107,25 @@ Les distances « de main » sont exprimées en **tailles de main** (distance poi
 | `ratio_doigt_replie` | 1.05 | Un doigt est replié (comme dans un poing) si poignet→bout < poignet→base du doigt × ce ratio |
 | `pincement_entree` | 0.25 | Distance pouce↔doigt en dessous de laquelle le pincement commence |
 | `pincement_sortie` | 0.35 | Distance au-delà de laquelle le pincement est relâché (anti-clignotement) |
-| `distance_gel_clic` | 0.40 | Le curseur se fige quand le pouce s'approche de l'index à moins de cette distance |
 | `ecart_index_majeur_defilement` | 0.35 | Écart maximal entre index et majeur pour le geste de défilement |
 | `ecart_main_ouverte` | 0.28 | Écart moyen minimal entre les bouts des doigts pour la « main grande ouverte » |
 | `images_stables` | 3 | Nombre d'images identiques avant qu'un geste soit pris en compte |
-| `filtre_min_cutoff` | 1.2 | Lissage du curseur au repos (plus petit = plus lisse mais plus de retard) |
-| `filtre_beta` | 0.02 | Réactivité aux mouvements rapides (plus grand = moins de retard) |
+| `tap_seuil` | 0.12 | Sensibilité du clic par tap : **plus petit = clic plus facile** (ex. 0.09), plus grand = moins de clics involontaires (ex. 0.16) |
+| `tap_fenetre` | 0.20 | Durée maximale (s) du mouvement de l'index pour qu'il compte comme un tap « sec » |
+| `tap_retour` | 0.5 | Le clic part quand l'index est revenu de cette fraction du mouvement (0.5 = à mi-chemin) |
+| `tap_amplitude_max` | 0.8 | Au-delà, le mouvement est trop grand : c'est un poing qui se ferme, pas un clic |
+| `tap_poids_profondeur` | 0.5 | Importance de la profondeur (rapprochement de la caméra) dans la détection du tap |
+| `tap_intervalle_min` | 0.12 | Délai minimal (s) entre deux taps |
+| `double_clic_delai`, `double_clic_distance` | 0.5, 25 | Deux taps à moins de 0,5 s et 25 pixels cliquent exactement au même endroit (double-clic) |
+| `filtre_min_cutoff` | 0.9 | Lissage du curseur au repos (plus petit = plus stable mais plus de retard) |
+| `filtre_beta` | 0.015 | Réactivité aux mouvements rapides (plus grand = moins de retard) |
 | `filtre_d_cutoff` | 1.0 | Lissage de la vitesse utilisée par le filtre |
-| `delai_deblocage_glisser` | 0.3 | Durée de pincement (s) avant que le curseur se débloque pour glisser |
+| `lissage_affichage` | 0.05 | Douceur du glissement du curseur (s) : plus grand = plus fluide mais un peu plus de retard |
+| `frequence_curseur` | 200 | Nombre de déplacements du curseur par seconde |
+| `delai_deblocage_glisser` | 0.35 | Durée (s) pendant laquelle l'index doit rester incliné pour commencer un glisser-déposer |
 | `retour_decalage` | 0.4 | Durée (s) pour que le curseur rejoigne l'index après un glisser |
-| `gel_apres_relachement` | 0.15 | Durée (s) pendant laquelle le curseur reste figé après un relâchement |
-| `duree_flash_clic_droit` | 0.2 | Durée (s) du flash violet |
+| `gel_apres_relachement` | 0.15 | Durée (s) pendant laquelle le curseur reste figé après un clic |
+| `duree_flash_clic_droit` | 0.2 | Durée (s) du flash violet (clic droit) ou vert (clic gauche) |
 | `maintien_clavier` | 0.6 | Durée (s) du pincement pouce + annulaire pour le clavier visuel |
 | `maintien_main_ouverte` | 1.0 | Durée (s) de la main ouverte pour Win + Tab |
 | `maintien_poing` | 1.0 | Durée (s) du poing pour pause / reprise |
@@ -135,8 +150,9 @@ Les distances « de main » sont exprimées en **tailles de main** (distance poi
 
 - **Rien ne se passe au lancement :** ouvrez `gestepilot.log` dans le dossier de GestePilot, il décrit les erreurs.
 - **La main n'est pas détectée :** lancez `TEST_CAMERA.bat`, améliorez l'éclairage, rapprochez-vous.
-- **Le curseur tremble :** baissez `filtre_min_cutoff` (ex. 0.8). **Il est en retard :** augmentez `filtre_beta` (ex. 0.05).
-- **Les clics se déclenchent trop facilement :** baissez `pincement_entree` (ex. 0.20). **Pas assez :** augmentez-le (ex. 0.30).
+- **Le curseur tremble :** baissez `filtre_min_cutoff` (ex. 0.6) ou augmentez `lissage_affichage` (ex. 0.08). **Il est en retard :** augmentez `filtre_beta` (ex. 0.03) ou baissez `lissage_affichage` (ex. 0.03).
+- **Le curseur avance par à-coups :** regardez les FPS dans `TEST_CAMERA.bat`. En dessous de 20, éclairez mieux votre main (dans le noir, la webcam ralentit d'elle-même).
+- **Le tap ne clique pas assez :** baissez `tap_seuil` (ex. 0.09). **Il clique tout seul :** augmentez-le (ex. 0.16).
 - **« GestePilot est déjà lancé » :** l'application tourne déjà (regardez la zone de notification).
 
 ---

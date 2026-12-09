@@ -5,7 +5,7 @@ import pytest
 import gestures as g
 from config import Config
 from main_simulee import (HAUTEUR, LARGEUR, defiler, deplacer, interpoler, main, main_ouverte,
-                          pincement, poing)
+                          pincement, poing, tap)
 
 DT = 1 / 30
 ECRAN = (1920, 1080)
@@ -49,7 +49,7 @@ def mesures(points):
 
 @pytest.mark.parametrize("points, attendu", [
     (deplacer(), g.Geste.DEPLACER),
-    (pincement("index"), g.Geste.CLIC_GAUCHE),
+    (pincement("index"), g.Geste.AUCUN),  # le pincement pouce + index ne clique plus
     (pincement("majeur"), g.Geste.CLIC_DROIT),
     (pincement("annulaire"), g.Geste.CLAVIER),
     (defiler(), g.Geste.DEFILER),
@@ -140,16 +140,25 @@ def test_aucun_pincement_si_l_index_est_replie():
 # --------------------------------------------------------------------------
 
 
+def faire_tap(s, angle=25, aller=3, tenue=0, retour=3, centre=(320, 420)):
+    """Index : aller vers la caméra, éventuellement maintenu, puis retour."""
+    for k in range(1, aller + 1):
+        s.image(tap(angle * k / aller, centre=centre))
+    s.image(tap(angle, centre=centre), tenue) if tenue else None
+    for k in range(retour - 1, -1, -1):
+        s.image(tap(angle * k / retour, centre=centre))
+
+
 def test_stabilite_trois_images():
     s = Simu()
     s.image(deplacer(), 5)
     s.vider()
-    s.image(pincement("index"), 2)  # seulement 2 images : ignoré
+    s.image(pincement("majeur"), 2)  # seulement 2 images : ignoré
     s.image(deplacer(), 3)
-    assert g.GAUCHE_APPUI not in s.types()
+    assert g.CLIC_DROIT not in s.types()
 
 
-def test_deplacement_suit_l_index():
+def test_deplacement_suit_la_main():
     s = Simu()
     s.image(deplacer(centre=(320, 420)), 10)
     x1 = s.moteur.curseur[0]
@@ -169,77 +178,123 @@ def test_zone_active_bornee_a_l_ecran():
     assert s.moteur.curseur[0] == ECRAN[0] - 1
 
 
-def test_clic_gauche_simple():
+def test_tap_de_l_index_fait_un_clic():
     s = Simu()
-    s.image(deplacer(), 10)
+    s.image(deplacer(), 15)
+    pos = s.moteur.curseur
     s.vider()
-    s.image(pincement("index"), 4)
-    s.image(deplacer(), 4)
+    faire_tap(s)
     types = s.types()
-    assert types.count(g.GAUCHE_APPUI) == 1
-    assert types.count(g.GAUCHE_RELACHE) == 1
+    assert types.count(g.GAUCHE_APPUI) == 1 and types.count(g.GAUCHE_RELACHE) == 1
     assert types.index(g.GAUCHE_APPUI) < types.index(g.GAUCHE_RELACHE)
+    # Le clic a lieu exactement là où était le curseur avant le tap.
+    placement = [a for a in s.actions if a.type == g.DEPLACER_CURSEUR and a.valeur == 1]
+    assert placement and (placement[0].x, placement[0].y) == pos
+    assert not s.moteur.bouton_gauche_enfonce
 
 
-def test_double_clic():
+def test_tap_sans_profondeur_suffit():
+    """Même si MediaPipe donnait une profondeur nulle, le raccourcissement 2D suffit."""
     s = Simu()
-    s.image(deplacer(), 10)
+    s.image(deplacer(), 15)
     s.vider()
-    for _ in range(2):
-        s.image(pincement("index"), 4)
-        s.image(deplacer(), 4)
+    for k in (1, 2, 3, 2, 1, 0):
+        s.image([(x, y) for x, y, _ in tap(40 * k / 3)])
+    assert s.types().count(g.GAUCHE_APPUI) == 1
+
+
+def test_mouvement_lent_de_l_index_ne_clique_pas():
+    s = Simu()
+    s.image(deplacer(), 15)
+    s.vider()
+    for k in range(0, 61):  # même inclinaison, mais en 2 secondes
+        s.image(tap(25 * k / 60))
+    for k in range(60, -1, -1):
+        s.image(tap(25 * k / 60))
+    assert g.GAUCHE_APPUI not in s.types()
+
+
+def test_mouvement_de_la_main_entiere_ne_clique_pas():
+    s = Simu()
+    s.image(deplacer(), 15)
+    s.vider()
+    for cx, cy in [(330, 410), (350, 395), (380, 380), (420, 360), (380, 380), (330, 420)]:
+        s.image(deplacer(centre=(cx, cy)))
+    s.image(deplacer(centre=(330, 420)), 10)
+    assert g.GAUCHE_APPUI not in s.types()
+    # Taille apparente qui change vite (main qui avance vers la caméra).
+    for S in (100, 110, 125, 140, 125, 110, 100):
+        s.image(deplacer(S=S))
+    assert g.GAUCHE_APPUI not in s.types()
+
+
+def test_curseur_fige_pendant_le_tap():
+    s = Simu()
+    s.image(deplacer(), 15)
+    pos = s.moteur.curseur
+    s.vider()
+    # La main glisse un peu pendant le tap : le clic part quand même au bon endroit.
+    for k, dx in ((1, 2), (2, 4), (3, 6), (2, 6), (1, 6), (0, 6)):
+        s.image(tap(25 * k / 3, centre=(320 + dx, 420)))
+    clics = [a for a in s.actions if a.type == g.DEPLACER_CURSEUR and a.valeur == 1]
+    assert clics and (clics[0].x, clics[0].y) == pos
+
+
+def test_double_tap_double_clic_au_meme_endroit():
+    s = Simu()
+    s.image(deplacer(), 15)
+    s.vider()
+    faire_tap(s)
+    s.image(deplacer(centre=(322, 420)), 3)
+    faire_tap(s, centre=(322, 420))
     assert s.types().count(g.GAUCHE_APPUI) == 2
-    assert s.types().count(g.GAUCHE_RELACHE) == 2
+    placements = [(a.x, a.y) for a in s.actions if a.type == g.DEPLACER_CURSEUR and a.valeur == 1]
+    assert len(placements) == 2 and placements[0] == placements[1]
 
 
-def test_curseur_fige_quand_le_pouce_approche():
+def test_tap_maintenu_glisser_deposer_sans_saut():
     s = Simu()
     s.image(deplacer(), 15)
-    avant = s.moteur.curseur
-    # Pouce à 0,38 de l'index (< 0,40) : la main bouge mais le curseur reste figé.
-    s.image(deplacer(centre=(360, 400), ecart_pouce=0.38), 10)
-    assert s.moteur.curseur == avant
-    # Pouce écarté : le curseur repart, sans saut brutal.
+    pos = s.moteur.curseur
     s.vider()
-    s.image(deplacer(centre=(360, 400)), 1)
-    mouvements = [a for a in s.actions if a.type == g.DEPLACER_CURSEUR]
-    if mouvements:
-        assert abs(mouvements[0].x - avant[0]) < 40
-
-
-def test_glisser_deposer_sans_saut():
-    s = Simu()
-    s.image(deplacer(), 15)
-    s.image(pincement("index"), 4)  # appui
-    pos_appui = s.moteur.curseur
-    # Pendant 0,3 s, le curseur reste figé malgré le mouvement de la main.
-    s.image(pincement("index", centre=(330, 420)), 5)
-    assert s.moteur.curseur == pos_appui
-    s.pendant(pincement("index", centre=(330, 420)), 0.3)
-    # Débloqué : pas de saut au moment du déblocage.
-    assert abs(s.moteur.curseur[0] - pos_appui[0]) <= 2
-    s.vider()
-    s.image(pincement("index", centre=(420, 420)), 30)  # on glisse vers la droite
-    assert s.moteur.curseur[0] > pos_appui[0] + 300
-    assert g.GAUCHE_RELACHE not in s.types()
+    for k in (1, 2, 3):
+        s.image(tap(25 * k / 3))
+    s.pendant(tap(25), 0.45)  # index maintenu incliné : le bouton s'enfonce
     assert s.moteur.bouton_gauche_enfonce
-    s.image(deplacer(centre=(420, 420)), 4)
+    assert s.types() == [g.DEPLACER_CURSEUR, g.GAUCHE_APPUI]
+    assert abs(s.moteur.curseur[0] - pos[0]) <= 2  # pas de saut
+    s.image(tap(25, centre=(420, 420)), 30)  # on déplace la main : ça glisse
+    assert s.moteur.curseur[0] > pos[0] + 300
+    assert g.GAUCHE_RELACHE not in s.types()
+    for k in (2, 1, 0):
+        s.image(tap(25 * k / 3, centre=(420, 420)))
     assert s.types().count(g.GAUCHE_RELACHE) == 1
+    assert not s.moteur.bouton_gauche_enfonce
 
 
-def test_decalage_revient_a_zero_apres_relachement():
+def test_decalage_revient_a_zero_apres_glisser():
     s = Simu()
     s.image(deplacer(), 15)
-    s.image(pincement("index"), 4)
-    s.pendant(pincement("index", centre=(340, 420)), 0.5)  # glisser avec décalage
-    s.image(deplacer(centre=(340, 420)), 4)  # relâchement
+    for k in (1, 2, 3):
+        s.image(tap(25 * k / 3))
+    s.pendant(tap(25, centre=(340, 420)), 0.6)
+    for k in (2, 1, 0):
+        s.image(tap(25 * k / 3, centre=(340, 420)))
     pos_relache = s.moteur.curseur
     s.pendant(deplacer(centre=(340, 420)), 0.1)
     assert s.moteur.curseur == pos_relache  # gel de 150 ms
     s.pendant(deplacer(centre=(340, 420)), 1.0)
-    # Le décalage est revenu à zéro : le curseur est sous l'index.
-    cible = s.moteur._vers_ecran(*deplacer(centre=(340, 420))[8])
+    cible = s.moteur._vers_ecran(*deplacer(centre=(340, 420))[g.POINT_CURSEUR])
     assert abs(s.moteur.curseur[0] - cible[0]) <= 2
+
+
+def test_pincer_pouce_et_index_ne_clique_plus():
+    s = Simu()
+    s.image(main(), 10)  # main ouverte doigts collés (pas de geste)
+    s.vider()
+    s.image(pincement("index"), 10)
+    s.image(main(), 10)
+    assert g.GAUCHE_APPUI not in s.types()
 
 
 def test_clic_droit_un_seul_par_pincement():
@@ -350,10 +405,16 @@ def test_fermeture_du_poing_ne_clique_jamais():
     assert g.BASCULER_PAUSE in types
 
 
+def appuyer_en_glisser(s):
+    s.image(deplacer(), 10)
+    for k in (1, 2, 3):
+        s.image(tap(25 * k / 3))
+    s.pendant(tap(25), 0.45)
+
+
 def test_main_perdue_relache_le_bouton():
     s = Simu()
-    s.image(deplacer(), 10)
-    s.image(pincement("index"), 4)
+    appuyer_en_glisser(s)
     assert s.moteur.bouton_gauche_enfonce
     s.vider()
     r = s.image(None, 1)  # plus de main, dès la première image
@@ -366,8 +427,7 @@ def test_main_perdue_relache_le_bouton():
 
 def test_pause_externe_relache_le_bouton():
     s = Simu()
-    s.image(deplacer(), 10)
-    s.image(pincement("index"), 4)
+    appuyer_en_glisser(s)
     actions = s.moteur.definir_pause(True, s.t)
     assert [a.type for a in actions] == [g.GAUCHE_RELACHE]
     assert s.moteur.en_pause
@@ -376,7 +436,8 @@ def test_pause_externe_relache_le_bouton():
 def test_modes_de_l_overlay():
     s = Simu()
     assert s.image(deplacer(), 5).mode == g.Mode.DEPLACEMENT
-    assert s.image(pincement("index"), 4).mode == g.Mode.CLIC
+    appuyer_en_glisser(s)
+    assert s.image(tap(25)).mode == g.Mode.CLIC
     assert s.image(defiler(), 4).mode == g.Mode.DEFILEMENT
     assert s.image(None).mode == g.Mode.CACHE
 

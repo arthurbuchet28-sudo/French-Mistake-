@@ -30,7 +30,7 @@ COULEURS = {
 
 
 class Overlay:
-    def __init__(self, racine: tk.Tk, etat, periode_ms: int = 15, rappel_tick=None):
+    def __init__(self, racine: tk.Tk, etat, periode_ms: int = 10, rappel_tick=None):
         self.racine = racine
         self.etat = etat
         self.periode_ms = periode_ms

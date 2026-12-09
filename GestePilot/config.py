@@ -19,8 +19,26 @@ DOSSIER_APP = Path(__file__).resolve().parent
 CHEMIN_CONFIG = DOSSIER_APP / "config.json"
 
 
+# Version du format de config.json. Quand les valeurs par défaut changent, les
+# réglages que l'utilisateur n'a jamais modifiés sont mis à jour automatiquement.
+VERSION_CONFIG = 2
+
+# Anciennes valeurs par défaut (version 1) : si config.json les contient encore,
+# c'est que l'utilisateur ne les a pas changées -> on prend les nouvelles.
+DEFAUTS_V1 = {
+    "zone_y_min": 0.20,
+    "filtre_min_cutoff": 1.2,
+    "filtre_beta": 0.02,
+    "delai_deblocage_glisser": 0.3,
+}
+# Réglages qui n'existent plus.
+REGLAGES_SUPPRIMES = ("distance_gel_clic",)
+
+
 @dataclass
 class Config:
+    version_config: int = VERSION_CONFIG
+
     # --- Caméra ---
     index_camera: int = 0
     largeur_camera: int = 640
@@ -30,9 +48,10 @@ class Config:
     liberer_camera_en_pause: bool = True
 
     # --- Zone active de l'image projetée sur tout l'écran (0 à 1) ---
+    # (position de la BASE de l'index dans l'image)
     zone_x_min: float = 0.20
     zone_x_max: float = 0.80
-    zone_y_min: float = 0.20
+    zone_y_min: float = 0.25
     zone_y_max: float = 0.75
 
     # --- Détection MediaPipe ---
@@ -45,18 +64,29 @@ class Config:
     ratio_doigt_replie: float = 1.05
     pincement_entree: float = 0.25
     pincement_sortie: float = 0.35
-    distance_gel_clic: float = 0.40
     ecart_index_majeur_defilement: float = 0.35
     ecart_main_ouverte: float = 0.28
     images_stables: int = 3
 
-    # --- Filtre One Euro (lissage du curseur) ---
-    filtre_min_cutoff: float = 1.2
-    filtre_beta: float = 0.02
+    # --- Clic par « tap » de l'index vers la caméra ---
+    tap_seuil: float = 0.12
+    tap_fenetre: float = 0.20
+    tap_retour: float = 0.5
+    tap_amplitude_max: float = 0.8
+    tap_poids_profondeur: float = 0.5
+    tap_intervalle_min: float = 0.12
+    double_clic_delai: float = 0.5
+    double_clic_distance: float = 25.0
+
+    # --- Fluidité du curseur ---
+    filtre_min_cutoff: float = 0.9
+    filtre_beta: float = 0.015
     filtre_d_cutoff: float = 1.0
+    lissage_affichage: float = 0.05
+    frequence_curseur: int = 200
 
     # --- Durées (secondes) ---
-    delai_deblocage_glisser: float = 0.3
+    delai_deblocage_glisser: float = 0.35
     retour_decalage: float = 0.4
     gel_apres_relachement: float = 0.15
     duree_flash_clic_droit: float = 0.2
@@ -102,10 +132,32 @@ def depuis_dict(donnees: dict) -> Config:
         cfg.zone_y_min, cfg.zone_y_max = defaut.zone_y_min, defaut.zone_y_max
     if cfg.pincement_sortie < cfg.pincement_entree:
         cfg.pincement_sortie = cfg.pincement_entree
+    cfg.version_config = VERSION_CONFIG
     cfg.images_stables = max(1, cfg.images_stables)
+    cfg.tap_fenetre = max(0.05, cfg.tap_fenetre)
+    cfg.lissage_affichage = max(0.0, cfg.lissage_affichage)
+    cfg.frequence_curseur = min(max(30, cfg.frequence_curseur), 1000)
     cfg.images_par_seconde = max(5, cfg.images_par_seconde)
     cfg.images_par_seconde_en_pause = max(1, cfg.images_par_seconde_en_pause)
     return cfg
+
+
+def migrer(donnees: dict) -> bool:
+    """Met à jour un config.json d'une ancienne version. Renvoie True si modifié."""
+    try:
+        version = int(donnees.get("version_config", 1))
+    except (TypeError, ValueError):
+        version = 1
+    if version >= VERSION_CONFIG:
+        return False
+    for cle, ancien in DEFAUTS_V1.items():
+        if cle in donnees and donnees[cle] == ancien:
+            del donnees[cle]  # valeur jamais modifiée : on prendra la nouvelle
+    for cle in REGLAGES_SUPPRIMES:
+        donnees.pop(cle, None)
+    donnees["version_config"] = VERSION_CONFIG
+    journal.info("config.json mis à jour vers la version %s", VERSION_CONFIG)
+    return True
 
 
 def enregistrer(cfg: Config, chemin: Path = CHEMIN_CONFIG) -> None:
@@ -132,9 +184,10 @@ def charger(chemin: Path = CHEMIN_CONFIG) -> Config:
     except (OSError, ValueError) as erreur:
         journal.error("config.json illisible (%s) : valeurs par défaut utilisées", erreur)
         return Config()
+    migre = migrer(donnees)
     cfg = depuis_dict(donnees)
     # Ajoute au fichier les réglages manquants (nouvelle version par exemple).
-    if any(champ.name not in donnees for champ in fields(Config)):
+    if migre or any(champ.name not in donnees for champ in fields(Config)):
         try:
             complet = asdict(cfg)
             complet.update({k: v for k, v in donnees.items() if k not in complet})
