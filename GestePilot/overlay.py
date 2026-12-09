@@ -21,6 +21,7 @@ COULEUR_CLE = "#010203"  # couleur rendue transparente
 
 COULEURS = {
     "deplacement": "#00E5FF",  # cyan
+    "fige": "#2962FF",         # bleu : curseur figé
     "clic": "#00E676",         # vert
     "defilement": "#FF9100",   # orange
     "clic_droit": "#B04DFF",   # violet

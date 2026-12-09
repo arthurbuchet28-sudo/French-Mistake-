@@ -87,7 +87,14 @@ def pincement(doigt, ecart=0.10, centre=(320, 420), S=100.0, autres="tendu"):
 
 
 def defiler(centre=(320, 420), S=100.0):
-    return main({"annulaire": "replie", "auriculaire": "replie"}, centre=centre, S=S)
+    """Trois doigts : index + majeur + annulaire tendus, auriculaire replié."""
+    return main({"auriculaire": "replie"}, centre=centre, S=S)
+
+
+def figer(centre=(320, 420), S=100.0, ecartes=False):
+    """Index + majeur levés : curseur figé."""
+    return main({"annulaire": "replie", "auriculaire": "replie"}, centre=centre, S=S,
+                ecartes=ecartes)
 
 
 def main_ouverte(centre=(320, 420), S=100.0):
@@ -103,13 +110,13 @@ def interpoler(a, b, k):
     return [(pa[0] + (pb[0] - pa[0]) * k, pa[1] + (pb[1] - pa[1]) * k) for pa, pb in zip(a, b)]
 
 
-def tap(angle, centre=(320, 420), S=100.0):
+def tap(angle, centre=(320, 420), S=100.0, majeur=False):
     """Pose « déplacer » avec l'index incliné de `angle` degrés vers la caméra.
 
     Vu par la caméra, l'index paraît plus court (cos) et son bout se rapproche
     de la caméra (z négatif, à l'échelle de la largeur de l'image).
     """
-    points = deplacer(centre=centre, S=S)
+    points = figer(centre=centre, S=S) if majeur else deplacer(centre=centre, S=S)
     a = math.radians(angle)
     bx, by = BASES["index"]
     sortie = [(x, y, 0.0) for x, y in points]

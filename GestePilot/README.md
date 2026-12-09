@@ -26,13 +26,14 @@ Tenez la main face à la caméra, paume vers l'écran, à environ 40–70 cm.
 | # | Geste | Commande |
 |---|-------|----------|
 | 1 | ☝️ **Index tendu**, les autres doigts repliés | **Déplacer le curseur** : bougez la main, le curseur suit la base de l'index |
-| 2 | ☝️ **Petit mouvement sec de l'index vers la caméra**, puis retour (comme si vous tapotiez l'écran) | **Clic gauche** (deux taps rapides = double-clic) |
-| 3 | ☝️ **Index incliné vers la caméra et maintenu** (≈ 0,35 s), bougez la main, puis redressez l'index | **Glisser-déposer** |
-| 4 | Pincer le bout du pouce et le bout du **majeur** | **Clic droit** (un seul par pincement) |
-| 5 | ✌️ **Index et majeur tendus et collés**, annulaire et auriculaire repliés | **Défilement** : montez la main pour défiler vers le haut, descendez-la pour défiler vers le bas. Plus l'écart est grand, plus c'est rapide. |
-| 6 | Pincer le pouce et l'**annulaire** pendant **0,6 s** | **Ouvrir / fermer le clavier visuel** de Windows (pour écrire sans clavier) |
-| 7 | 🖐️ **Main grande ouverte**, 5 doigts tendus et écartés, pendant **1 s** | **Vue des fenêtres** (Win + Tab) |
-| 8 | ✊ **Poing fermé** pendant **1 s** | **Pause / reprise**. En pause, seul ce geste est reconnu. Ouvrez la main avant de pouvoir rebasculer. |
+| 2 | ✌️ **Lever le majeur** à côté de l'index (annulaire et auriculaire repliés) | **Figer le curseur** là où il est : la main peut bouger, le curseur ne bouge plus. Baissez le majeur pour reprendre. |
+| 3 | ☝️ **Petit mouvement sec de l'index vers la caméra**, puis retour (comme si vous tapotiez l'écran) | **Clic gauche** à l'endroit du curseur (deux taps rapides = double-clic). Marche curseur figé (majeur levé, le plus précis) ou non. |
+| 4 | ☝️ **Index incliné vers la caméra et maintenu** (≈ 0,35 s), bougez la main, puis redressez l'index | **Glisser-déposer** |
+| 5 | Pincer le bout du pouce et le bout du **majeur** | **Clic droit** (un seul par pincement) |
+| 6 | 🤟 **Trois doigts** : index, majeur et annulaire tendus, auriculaire replié | **Défilement** : montez la main pour défiler vers le haut, descendez-la pour défiler vers le bas. Plus l'écart est grand, plus c'est rapide. |
+| 7 | Pincer le pouce et l'**annulaire** pendant **0,6 s** | **Ouvrir / fermer le clavier visuel** de Windows (pour écrire sans clavier) |
+| 8 | 🖐️ **Main grande ouverte**, 5 doigts tendus et écartés, pendant **1 s** | **Vue des fenêtres** (Win + Tab) |
+| 9 | ✊ **Poing fermé** pendant **1 s** | **Pause / reprise**. En pause, seul ce geste est reconnu. Ouvrez la main avant de pouvoir rebasculer. |
 
 **Raccourci clavier :** `Ctrl + Alt + G` met en pause ou relance GestePilot à tout moment.
 
@@ -41,12 +42,20 @@ Tenez la main face à la caméra, paume vers l'écran, à environ 40–70 cm.
 | Couleur | Signification |
 |---------|---------------|
 | Cyan | déplacement |
+| Bleu | curseur figé (majeur levé) |
 | Vert | tap en cours, clic, ou glisser-déposer (bouton gauche enfoncé) |
 | Orange | défilement |
 | Violet (bref) | clic droit |
 | Jaune + arc | geste à maintenir en cours (clavier, main ouverte, poing) : l'arc montre la progression |
 | Gris | en pause, main détectée |
 | (rien) | aucune main détectée : GestePilot ne touche à rien, votre souris et votre pavé tactile fonctionnent normalement |
+
+### Viser puis cliquer
+
+1. Amenez le curseur sur la cible avec l'index.
+2. **Levez le majeur** : l'anneau devient bleu, le curseur est figé (s'il a un peu glissé pendant que vous leviez le majeur, il revient tout seul à l'endroit visé).
+3. Faites un **tap de l'index** : le clic part exactement là. Vous pouvez faire plusieurs taps (double-clic).
+4. **Baissez le majeur** : le curseur rejoint doucement votre main.
 
 ### Le clic par « tap »
 
@@ -81,7 +90,7 @@ Seule la partie centrale de l'image de la caméra est utilisée (de 20 % à 80 %
 - **Fond :** un fond uni et sans autre main/visage près de la main aide la détection.
 - **Mouvements :** faites des gestes nets et tenez-les un court instant (le geste doit être stable sur 3 images, soit ~0,1 s).
 - **Fatigue :** posez le coude sur la table et bougez surtout le poignet. Faites une pause avec le poing (ou `Ctrl+Alt+G`) quand vous ne vous en servez pas.
-- **Écrire :** ouvrez le clavier visuel (pouce + annulaire 0,6 s), puis « cliquez » sur les touches avec un tap de l'index.
+- **Écrire :** ouvrez le clavier visuel (pouce + annulaire 0,6 s), puis « cliquez » sur les touches : visez avec l'index, levez le majeur, tap de l'index.
 
 ---
 
@@ -107,7 +116,6 @@ Les distances « de main » sont exprimées en **tailles de main** (distance poi
 | `ratio_doigt_replie` | 1.05 | Un doigt est replié (comme dans un poing) si poignet→bout < poignet→base du doigt × ce ratio |
 | `pincement_entree` | 0.25 | Distance pouce↔doigt en dessous de laquelle le pincement commence |
 | `pincement_sortie` | 0.35 | Distance au-delà de laquelle le pincement est relâché (anti-clignotement) |
-| `ecart_index_majeur_defilement` | 0.35 | Écart maximal entre index et majeur pour le geste de défilement |
 | `ecart_main_ouverte` | 0.28 | Écart moyen minimal entre les bouts des doigts pour la « main grande ouverte » |
 | `images_stables` | 3 | Nombre d'images identiques avant qu'un geste soit pris en compte |
 | `tap_seuil` | 0.12 | Sensibilité du clic par tap : **plus petit = clic plus facile** (ex. 0.09), plus grand = moins de clics involontaires (ex. 0.16) |

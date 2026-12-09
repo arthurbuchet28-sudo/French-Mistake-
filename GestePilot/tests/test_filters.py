@@ -115,7 +115,8 @@ def test_amortisseur_placer_est_immediat():
 def test_migration_ancienne_config(tmp_path):
     chemin = tmp_path / "config.json"
     ancien = {"filtre_min_cutoff": 1.2, "filtre_beta": 0.05, "zone_y_min": 0.20,
-              "distance_gel_clic": 0.4, "index_camera": 1}
+              "distance_gel_clic": 0.4, "ecart_index_majeur_defilement": 0.35,
+              "index_camera": 1}
     chemin.write_text(json.dumps(ancien), encoding="utf-8")
     cfg = charger(chemin)
     assert cfg.filtre_min_cutoff == Config().filtre_min_cutoff  # ancien défaut -> nouveau
@@ -123,5 +124,15 @@ def test_migration_ancienne_config(tmp_path):
     assert cfg.index_camera == 1
     donnees = json.loads(chemin.read_text(encoding="utf-8"))
     assert "distance_gel_clic" not in donnees
-    assert donnees["version_config"] == 2
+    assert "ecart_index_majeur_defilement" not in donnees
+    assert donnees["version_config"] == 3
     assert "tap_seuil" in donnees
+
+
+def test_migration_version_2_garde_les_reglages(tmp_path):
+    chemin = tmp_path / "config.json"
+    chemin.write_text(json.dumps({"version_config": 2, "filtre_min_cutoff": 1.2,
+                                  "ecart_index_majeur_defilement": 0.3}), encoding="utf-8")
+    cfg = charger(chemin)
+    assert cfg.filtre_min_cutoff == 1.2  # déjà en version 2 : choix de l'utilisateur gardé
+    assert "ecart_index_majeur_defilement" not in json.loads(chemin.read_text(encoding="utf-8"))

@@ -4,8 +4,8 @@ import pytest
 
 import gestures as g
 from config import Config
-from main_simulee import (HAUTEUR, LARGEUR, defiler, deplacer, interpoler, main, main_ouverte,
-                          pincement, poing, tap)
+from main_simulee import (HAUTEUR, LARGEUR, defiler, deplacer, figer, interpoler, main,
+                          main_ouverte, pincement, poing, tap)
 
 DT = 1 / 30
 ECRAN = (1920, 1080)
@@ -53,6 +53,8 @@ def mesures(points):
     (pincement("majeur"), g.Geste.CLIC_DROIT),
     (pincement("annulaire"), g.Geste.CLAVIER),
     (defiler(), g.Geste.DEFILER),
+    (figer(), g.Geste.FIGER),
+    (figer(ecartes=True), g.Geste.FIGER),  # majeur levé, collé ou écarté
     (main_ouverte(), g.Geste.MAIN_OUVERTE),
     (poing(), g.Geste.POING),
     (main(), g.Geste.AUCUN),  # 4 doigts tendus mais collés : pas une main ouverte
@@ -288,6 +290,61 @@ def test_decalage_revient_a_zero_apres_glisser():
     assert abs(s.moteur.curseur[0] - cible[0]) <= 2
 
 
+def test_lever_le_majeur_fige_le_curseur():
+    s = Simu()
+    s.image(deplacer(), 15)
+    avant = s.moteur.curseur
+    s.image(figer(), 4)
+    assert s.moteur.stable == g.Geste.FIGER
+    s.vider()
+    s.image(figer(centre=(380, 380)), 20)  # la main bouge : le curseur ne bouge pas
+    assert g.DEPLACER_CURSEUR not in s.types()
+    assert abs(s.moteur.curseur[0] - avant[0]) <= 2
+
+
+def test_figer_revient_ou_etait_le_curseur_quand_le_majeur_se_leve():
+    s = Simu()
+    s.image(deplacer(), 15)
+    avant = s.moteur.curseur
+    # La main glisse pendant que le majeur se lève (3 images avant reconnaissance).
+    s.image(figer(centre=(326, 420)))
+    s.image(figer(centre=(332, 420)))
+    s.image(figer(centre=(338, 420)))
+    assert s.moteur.stable == g.Geste.FIGER
+    assert abs(s.moteur.curseur[0] - avant[0]) <= 3
+
+
+def test_tap_en_curseur_fige_clique_au_bon_endroit():
+    s = Simu()
+    s.image(deplacer(), 15)
+    s.image(figer(), 5)
+    pos = s.moteur.curseur
+    s.image(figer(centre=(360, 400)), 10)  # la main bouge, le curseur reste
+    s.vider()
+    for k in (1, 2, 3, 2, 1, 0):
+        s.image(tap(25 * k / 3, centre=(360, 400), majeur=True))
+    types = s.types()
+    assert types.count(g.GAUCHE_APPUI) == 1 and types.count(g.GAUCHE_RELACHE) == 1
+    placement = [a for a in s.actions if a.type == g.DEPLACER_CURSEUR and a.valeur == 1]
+    assert (placement[0].x, placement[0].y) == pos
+    assert s.moteur.stable == g.Geste.FIGER
+
+
+def test_baisser_le_majeur_reprend_sans_saut():
+    s = Simu()
+    s.image(deplacer(), 15)
+    s.image(figer(), 5)
+    pos = s.moteur.curseur
+    s.image(figer(centre=(360, 420)), 10)
+    s.vider()
+    s.image(deplacer(centre=(360, 420)), 4)  # majeur baissé, main ailleurs
+    premiers = [a for a in s.actions if a.type == g.DEPLACER_CURSEUR]
+    assert premiers and abs(premiers[0].x - pos[0]) < 60  # glisse, ne saute pas
+    s.pendant(deplacer(centre=(360, 420)), 1.0)
+    cible = s.moteur._vers_ecran(*deplacer(centre=(360, 420))[g.POINT_CURSEUR])
+    assert abs(s.moteur.curseur[0] - cible[0]) <= 2  # puis rejoint la main
+
+
 def test_pincer_pouce_et_index_ne_clique_plus():
     s = Simu()
     s.image(main(), 10)  # main ouverte doigts collés (pas de geste)
@@ -439,6 +496,7 @@ def test_modes_de_l_overlay():
     appuyer_en_glisser(s)
     assert s.image(tap(25)).mode == g.Mode.CLIC
     assert s.image(defiler(), 4).mode == g.Mode.DEFILEMENT
+    assert s.image(figer(), 4).mode == g.Mode.FIGE
     assert s.image(None).mode == g.Mode.CACHE
 
 
@@ -456,7 +514,7 @@ MAINS_REELLES = json.loads((Path(__file__).parent / "mains_reelles.json").read_t
 @pytest.mark.parametrize("nom, attendu", [
     ("pointing_up", g.Geste.DEPLACER),   # pouce posé sur le majeur replié : pas de clic droit
     ("fist", g.Geste.POING),
-    ("victory", g.Geste.AUCUN),          # pouce posé sur l'annulaire replié : pas de clavier
+    ("victory", g.Geste.FIGER),          # signe V = curseur figé (pas de clavier)
     ("thumb_up", g.Geste.POING),         # pouce levé : les 4 doigts sont repliés
 ])
 def test_mains_reelles(nom, attendu):

@@ -21,7 +21,7 @@ CHEMIN_CONFIG = DOSSIER_APP / "config.json"
 
 # Version du format de config.json. Quand les valeurs par défaut changent, les
 # réglages que l'utilisateur n'a jamais modifiés sont mis à jour automatiquement.
-VERSION_CONFIG = 2
+VERSION_CONFIG = 3
 
 # Anciennes valeurs par défaut (version 1) : si config.json les contient encore,
 # c'est que l'utilisateur ne les a pas changées -> on prend les nouvelles.
@@ -32,7 +32,7 @@ DEFAUTS_V1 = {
     "delai_deblocage_glisser": 0.3,
 }
 # Réglages qui n'existent plus.
-REGLAGES_SUPPRIMES = ("distance_gel_clic",)
+REGLAGES_SUPPRIMES = ("distance_gel_clic", "ecart_index_majeur_defilement")
 
 
 @dataclass
@@ -64,7 +64,6 @@ class Config:
     ratio_doigt_replie: float = 1.05
     pincement_entree: float = 0.25
     pincement_sortie: float = 0.35
-    ecart_index_majeur_defilement: float = 0.35
     ecart_main_ouverte: float = 0.28
     images_stables: int = 3
 
@@ -150,9 +149,10 @@ def migrer(donnees: dict) -> bool:
         version = 1
     if version >= VERSION_CONFIG:
         return False
-    for cle, ancien in DEFAUTS_V1.items():
-        if cle in donnees and donnees[cle] == ancien:
-            del donnees[cle]  # valeur jamais modifiée : on prendra la nouvelle
+    if version < 2:
+        for cle, ancien in DEFAUTS_V1.items():
+            if cle in donnees and donnees[cle] == ancien:
+                del donnees[cle]  # valeur jamais modifiée : on prendra la nouvelle
     for cle in REGLAGES_SUPPRIMES:
         donnees.pop(cle, None)
     donnees["version_config"] = VERSION_CONFIG
